@@ -135,6 +135,15 @@ struct Layout {
     static int headerHeight(const Group& g) {
         return g.unassigned ? (g.items.empty() ? 0 : 16) : headingHeight;
     }
+    // Shared by XAML drop targets and the mouse-release fallback. On first
+    // use the divider is the only seam, even when tiles fill the viewport.
+    std::pair<int, int> creationBand(size_t index, int top) const {
+        if (index > 0)
+            return {top - 8, top + 8};
+        if (groupCount() == 0 && !groups.back().items.empty())
+            return {0, top + headerHeight(groups.back())};
+        return {0, 0};
+    }
     int groupHeight(const Group& g, int cols) const {
         if (g.unassigned && g.items.empty())
             return 0;

@@ -215,6 +215,20 @@ int main() {
     assert(copy.groups.front().title == L"收藏" && copy.groups.front().collapsed &&
            copy.groups.back().items == l.groups.back().items);
     assert(copy.screens.at(L"screen").height == 532);
+    Layout firstRun;
+    assert(firstRun.creationBand(0, 4) == std::make_pair(0, 0));
+    firstRun.reconcile({L"A", L"B"});
+    auto [begin, end] = firstRun.creationBand(0, 4);
+    assert(begin == 0 && end == 20);
+    assert(firstRun.split(L"A", 0));
+    save(firstRun, file);
+    firstRun = load(file);
+    assert(firstRun.groupCount() == 1 && firstRun.groups.front().items == std::vector<Key>{L"A"});
+    assert(firstRun.groups.back().items == std::vector<Key>{L"B"});
+    assert(firstRun.creationBand(0, 4) == std::make_pair(0, 0));
+    assert(firstRun.creationBand(1, 136) == std::make_pair(128, 144));
+    firstRun.remove(0);
+    assert(firstRun.creationBand(0, 4) == std::make_pair(0, 20));
     Layout custom;
     custom.reconcile({L"A", L"B", L"C", L"D"});
     assert(custom.split(L"A", 0) && custom.split(L"B", 0));

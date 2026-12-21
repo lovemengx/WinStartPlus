@@ -1252,11 +1252,13 @@ struct Session : std::enable_shared_from_this<Session> {
             newGroup(key, state.groupCount());
             return;
         }
-        for (size_t i = 1; i < starts.size(); ++i)
-            if (y >= starts[i] - 8 && y < starts[i] + 8) {
+        for (size_t i = 0; i < starts.size(); ++i) {
+            auto [begin, end] = state.creationBand(i, starts[i]);
+            if (y >= begin && y < end) {
                 newGroup(key, i);
                 return;
             }
+        }
         if (y < starts.front())
             return;
         size_t idx = std::upper_bound(starts.begin(), starts.end(), y) - starts.begin() - 1;
@@ -1799,10 +1801,10 @@ struct Session : std::enable_shared_from_this<Session> {
             } else {
                 heading(idx, y);
             }
-            dropZone(x, y, width, header, idx, g.items.size());
-            // Expand the invisible drop target across the seam without adding blank space.
-            if (idx > 0)
-                newGroupZone(x, y - 8, width, 16, idx);
+            auto [bandTop, bandEnd] = state.creationBand(idx, y);
+            if (bandEnd < y + header)
+                dropZone(x, y, width, header, idx, g.items.size());
+            newGroupZone(x, bandTop, width, bandEnd - bandTop, idx);
             y += state.groupHeight(g, columns);
             if (g.collapsed)
                 continue;
