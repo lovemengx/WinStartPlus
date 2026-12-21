@@ -1,0 +1,29 @@
+1 ICON "assets\\winstartplus.ico"
+101 RCDATA "build\\WinStartPlus.ui.dll"
+1 24 "src\\winstartplus.manifest"
+
+#include <winver.h>
+1 VERSIONINFO
+FILEVERSION 0,5,7,0
+PRODUCTVERSION 0,5,7,0
+FILEFLAGS 0x2L
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "WinStartPlus - Windows Start menu enhancement\0"
+            VALUE "FileVersion", "0.5.7\0"
+            VALUE "InternalName", "WinStartPlus\0"
+            VALUE "OriginalFilename", "WinStartPlus.exe\0"
+            VALUE "ProductName", "WinStartPlus\0"
+            VALUE "ProductVersion", "0.5.7\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

@@ -1,0 +1,46 @@
+param([switch]$Probe,[switch]$Test)
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+$dev = $env:VSINSTALLDIR
+if (!$dev) {
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path $vswhere) {
+        $dev = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    }
+    if (!$dev) {
+        $dev = Get-Item 'D:\Program Files\Microsoft Visual Studio\18\Community' -ErrorAction SilentlyContinue
+    }
+}
+if (!$dev) { throw "Set VSINSTALLDIR to your Visual Studio C++ installation." }
+$vc = Join-Path $dev 'VC\Auxiliary\Build\vcvars64.bat'
+if (!(Test-Path $vc)) { throw "Missing $vc" }
+$vars = & cmd.exe /d /c "call `"$vc`" >nul && set"
+if ($LASTEXITCODE) { throw "vcvars64 failed" }
+foreach ($line in $vars) {
+    if ($line -match '^([^=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($matches[1],$matches[2],'Process') }
+}
+New-Item -ItemType Directory -Force build,dist | Out-Null
+$flags = '/nologo','/std:c++20','/permissive-','/O1','/MT','/EHsc','/utf-8','/W4','/DNOMINMAX','/DUNICODE','/D_UNICODE','/DWIN32_LEAN_AND_MEAN','/Fo:build\'
+function Invoke-Compiler {
+    & cl.exe @flags @args
+    if ($LASTEXITCODE) {throw "C++ build failed"}
+}
+if ($Probe) {
+    Invoke-Compiler /LD tests\layout-probe.cpp /Fe:build\layout-snapshot.dll windowsapp.lib ole32.lib user32.lib /link /implib:build\layout-probe.lib
+    Invoke-Compiler tests\preflight.cpp /Fe:build\preflight.exe ole32.lib user32.lib
+    & .\build\preflight.exe
+    exit $LASTEXITCODE
+}
+
+
+if ($Test) {
+    Invoke-Compiler tests\layout.cpp /Fe:build\layout-tests.exe windowsapp.lib
+    & .\build\layout-tests.exe
+    if($LASTEXITCODE) { throw 'Tests failed' }
+    exit 0
+}
+Invoke-Compiler /LD src\enhance.cpp /Fe:build\WinStartPlus.ui.dll windowsapp.lib ole32.lib user32.lib shell32.lib gdi32.lib /link /implib:build\WinStartPlus.ui.lib /OPT:REF /OPT:ICF
+& rc.exe /nologo /fo build\winstartplus.res src\winstartplus.rc
+if($LASTEXITCODE) {throw 'Resource build failed'}
+Invoke-Compiler src\main.cpp build\winstartplus.res /Fe:dist\WinStartPlus.exe user32.lib ole32.lib shell32.lib advapi32.lib gdi32.lib /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /OPT:REF /OPT:ICF
+Get-Item dist\WinStartPlus.exe | Select-Object FullName,Length

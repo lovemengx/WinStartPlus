@@ -1,0 +1,279 @@
+#include <windows.h>
+#undef GetCurrentTime
+#include <winrt/Windows.Foundation.h>
+#include "../src/settings.h"
+#include <cassert>
+#include <cstdio>
+using namespace plusmenu;
+void testResize(const wchar_t* file) {
+    const Bounds screen{0, 0, 1920, 1032}, original{137, 70, 800, 880};
+    for (int tile = 56; tile <= 160; ++tile)
+        for (int mask : {1, 2, 4, 8, 5, 6, 9, 10})
+            for (int dx : {-3000, -381, -1, 0, 1, 381, 3000})
+                for (int dy : {-3000, -551, -1, 0, 1, 551, 3000}) {
+                    auto b = resizePanel(original, screen, mask, dx, dy, tile);
+                    assert(b.width >= tile + 64 && b.height >= tile + 175 && b.left >= 0 && b.top >= 0);
+                    assert(b.left + b.width <= screen.width && b.top + b.height <= screen.height);
+                    if (!(mask & 1))
+                        assert(b.left == original.left);
+                    if (!(mask & 2))
+                        assert(b.left + b.width == original.left + original.width);
+                    if (!(mask & 4))
+                        assert(b.top == original.top);
+                    if (!(mask & 8))
+                        assert(b.top + b.height == original.top + original.height);
+                }
+    auto small = fitPanel(original, {0, 0, 95, 130}, 56);
+    assert(!small.left && !small.top && small.width == 95 && small.height == 130);
+    Layout model;
+    model.groups = {{L"first", false, {}},
+                    {L"empty", false, {}},
+                    {L"collapsed", true, {L"hidden"}},
+                    {L"office", false, {L"a", L"b"}},
+                    {L"", false, {L"moved", L"other"}, true}};
+    for (int i = 0; i < 11; ++i)
+        model.groups[0].items.push_back(std::to_wstring(i));
+    model.move(L"moved", 3, 2);
+    const auto office = model.groups[3].items;
+    assert(office == std::vector<Key>({L"a", L"b", L"moved"}));
+    model.tileSize = 56;
+    assert(model.columnsForList(475 - Layout::panelInset) == 6);
+    assert(model.columnsForList(476 - Layout::panelInset) == 7);
+    assert(model.columnsForList(477 - Layout::panelInset) == 7);
+    assert(model.measureWidth(1920) >= 1920 && model.measureWidth(800) >= 980);
+    Layout many;
+    many.groups[0].items.resize(55);
+    assert(many.measureWidth(1024) >= 14 * 96 + Layout::panelInset);
+    ResizeGuard guard;
+    assert(guard.defer(true, 2000));
+    guard.finish(2000);
+    assert(guard.defer(false, 2599) && !guard.defer(false, 2600));
+    for (int tile : {56, 72, 96, 160}) {
+        model.tileSize = tile;
+        auto min = minimumPanel(tile);
+        assert(model.columnsForList(min.width - Layout::panelInset) == 1);
+        assert(model.tileSlot(4, 0, 1).top + tile + 139 <= min.height);
+        const int distance = 1920 - min.width;
+        for (int n = 0; n <= 2 * distance; ++n) {
+            int width = min.width + std::abs(distance - n);
+            auto cols = model.columnsForList(width - Layout::panelInset);
+            int top = 4;
+            for (auto& group : model.groups) {
+                int bottom = top + model.groupHeight(group, cols);
+                if (!group.collapsed)
+                    for (int j = 0; j < int(group.items.size()); ++j) {
+                        auto cell = model.tileSlot(top, j, cols, Layout::headerHeight(group));
+                        assert(cell.left + cell.width <= width - Layout::panelInset &&
+                               cell.top + cell.height <= bottom);
+                        assert(cell.left == (j % cols) * (tile + 4));
+                        assert(cell.top == top + (group.unassigned ? 16 : 32) + j / cols * (tile + 4));
+                    }
+                top = bottom;
+            }
+            assert(model.groups[3].items == office);
+        }
+    }
+    for (int width : {1180, 420, 480, 1180}) {
+        model.screens[L"screen"] = {12, 30, width, 990};
+        save(model, file);
+        model = load(file);
+        assert(model.groups[3].items == office && model.groups.back().items == std::vector<Key>{L"other"});
+    }
+}
+int main() {
+    FolderTransition transition;
+    assert(!transition.waiting(1000));
+    transition.fromFolder = true;
+    transition.finish(1010);
+    assert(!transition.fromFolder && transition.waiting(1300));
+    transition.finish(1300);
+    assert(transition.released == 1010);
+    transition.lastChange = 1350;
+    assert(transition.waiting(1410) && !transition.waiting(1450));
+    transition.lastChange = 2090;
+    assert(!transition.waiting(2110));
+    Layout l;
+    l.reconcile({L"1", L"2", L"3", L"4"});
+    l.add(L"收藏");
+    l.add(L"办公");
+    l.move(L"1", 0, 0);
+    l.move(L"3", 0, 1);
+    l.move(L"2", 1, 0);
+    l.move(L"1", 0, 2);
+    assert(l.groups[0].items[0] == L"3");
+    l.moveGroup(1, 0);
+    assert(l.groups[0].title == L"办公");
+    l.remove(0);
+    assert(l.groups.back().items.size() == 2);
+    l.reconcile({L"1", L"2", L"4"});
+    l.reconcile({L"1", L"2", L"3", L"4", L"5", L"5"});
+    assert(l.groups.front().items.size() == 1 && l.groups.back().items.size() == 4);
+    assert(l.groups.back().items[2] == L"3" && l.groups.back().items[3] == L"5");
+    assert(l.columns(836) == 7);
+    for (int side : {96, 72, 120}) {
+        l.tileSize = side;
+        l.scale = side == 96 ? 32 : side == 72 ? 24 : 48;
+        assert(l.tile() == side && l.pitch() == side + 4 && l.row() == l.pitch());
+        assert(l.columnsForList(3 * side + 8) == 3);
+        assert(l.columnsForList(3 * side + 7) == 2);
+        Group g{L"test", false, {L"1", L"2", L"3"}};
+        assert(l.groupHeight(g, 3) == 32 + side + 4);
+        assert(l.groupHeight(g, 2) == 32 + 2 * (side + 4));
+        g.collapsed = true;
+        assert(l.groupHeight(g, 2) == 36 && l.groupHeight(Group{}, 2) == 36);
+    }
+    l.scale = 24;
+    l.tileSize = 72;
+    assert(l.scale == 24 && l.columns(836) == 10);
+    l.scale = 48;
+    l.tileSize = 120;
+    assert(l.scale == 48 && l.columns(836) == 6);
+    l.scale = 32;
+    l.tileSize = 96;
+    assert(l.scale == 32 && l.columns(30) == 1);
+    winrt::init_apartment();
+    l.screens[L"screen"] = {11, 12, 614, 532};
+    l.groups.front().collapsed = true;
+    const auto file = L"build/layout-test.json";
+    testResize(file);
+    Layout full;
+    full.scale = 24;
+    full.tileSize = 72;
+    full.add(L"系统软件");
+    for (int i = 0; i < 10; ++i)
+        full.groups[0].items.push_back(std::to_wstring(i));
+    full.groups[1].items = {L"new"};
+    assert(full.rowGap(790, 0, 10, 10) == 10);
+    assert(full.rowGap(9 * 76 + 36, 0, 10, 10) == -1);
+    assert(full.rowGap(9 * 76 + 60, 0, 10, 10) == 10);
+    assert(full.rowGap(9 * 76 + 5, 0, 10, 10) == 9);
+    auto projected = full;
+    projected.move(L"new", 0, full.rowGap(790, 0, 10, 10));
+    assert(full.groups[0].items.size() == 10 && projected.groups[0].items.at(10) == L"new");
+    assert(projected.groupHeight(projected.groups[0], 10) == 32 + 2 * 76);
+    assert(full.rowGap(790, 0, 10, 11) == 10 && full.rowGap(790, 1, 10, 11) == 11);
+    projected.move(L"0", 0, 10);
+    assert(projected.groups[0].items[9] == L"0" && projected.groups[0].items[10] == L"new");
+    full.previewScale = 48;
+    full.previewTile = 120;
+    full.showLabels = false;
+    assert(full.tile() == 120);
+    save(full, file);
+    auto committed = load(file);
+    assert(committed.tile() == 72 && !committed.showLabels && !committed.previewScale);
+    Layout sizing;
+    for (bool text : {true, false})
+        for (int tile = 56; tile <= 160; ++tile)
+            for (int icon = 16; icon <= 64; ++icon) {
+                sizing.scale = icon;
+                sizing.tileSize = tile;
+                sizing.showLabels = text;
+                assert(sizing.tile() == tile && sizing.iconSize() <= icon);
+                assert(sizing.iconTop() >= 4);
+                for (int i = 0; i < 9; ++i) {
+                    auto b = sizing.folderSlot(i);
+                    assert(b.left >= 3 && b.top >= 3 && b.width == b.height && b.width > 0);
+                    assert(b.left + b.width <= tile - 3 && b.top + b.height <= tile - (text ? 23 : 3));
+                    assert(b.left == sizing.folderSlot(i % 3).left);
+                    assert(b.top == sizing.folderSlot(i / 3 * 3).top);
+                    if (i % 3)
+                        assert(b.left > sizing.folderSlot(i - 1).left + b.width);
+                    if (i >= 3)
+                        assert(b.top > sizing.folderSlot(i - 3).top + b.height);
+                }
+                assert(sizing.iconTop() + sizing.iconSize() <= tile - (text ? 23 : 4));
+            }
+    sizing.scale = 61;
+    sizing.tileSize = 57;
+    sizing.showLabels = true;
+    save(sizing, file);
+    auto constrained = load(file);
+    assert(constrained.iconSize() == 29 && constrained.tile() == 57);
+    constrained.tileSize = 130;
+    assert(constrained.iconSize() == 61);
+    Layout merge;
+    merge.groups = {
+        {L"src", false, {L"1", L"2"}}, {L"dst", false, {L"3", L"4", L"5"}}, {L"", false, {L"6"}, true}};
+    auto upgrade = merge;
+    const std::vector<Key> merged{L"1", L"3", L"folder@1", L"5", L"6"};
+    assert(merge.reconcile(merged, L"4", L"2"));
+    assert(merge.groups[0].items == std::vector<Key>({L"1"}));
+    assert(merge.groups[1].items == std::vector<Key>({L"3", L"folder@1", L"5"}));
+    assert(merge.groups[2].items == std::vector<Key>({L"6"}));
+    assert(upgrade.reconcile(merged) && upgrade.groups[1].items == merge.groups[1].items);
+    auto existing = merge;
+    assert(existing.reconcile({L"3", L"folder@1", L"5", L"6"}, L"folder@1", L"1"));
+    assert(existing.groups[0].items.empty());
+    assert(existing.groups[1].items == merge.groups[1].items && existing.folderOrder == merge.folderOrder);
+    save(merge, file);
+    auto reload = load(file);
+    assert(!reload.reconcile(merged) && reload.folderOrder == merge.folderOrder);
+    assert(reload.reconcile({L"1", L"folder@1", L"5", L"6"}));
+    assert(reload.groups[1].items == std::vector<Key>({L"folder@1", L"5"}));
+    save(l, file);
+    const auto copy = load(file);
+    assert(copy.groups.front().title == L"收藏" && copy.groups.front().collapsed &&
+           copy.groups.back().items == l.groups.back().items);
+    assert(copy.screens.at(L"screen").height == 532);
+    Layout custom;
+    custom.reconcile({L"A", L"B", L"C", L"D"});
+    assert(custom.split(L"A", 0) && custom.split(L"B", 0));
+    assert(!custom.split(L"missing", 0) && custom.groups.size() == 3);
+    custom.reorderAtGap(0, 3);
+    assert(custom.groups[1].items[0] == L"B");
+    save(custom, file);
+    auto result = load(file);
+    assert(result.groupCount() == 2 && result.groups[0].title.empty());
+    assert(result.groups[0].items[0] == L"A" && result.groups[1].items[0] == L"B");
+    assert(result.groups.back().items == std::vector<Key>({L"C", L"D"}));
+    result.reorderAtGap(1, 0);
+    assert(result.groups.front().items[0] == L"B");
+    result.remove(0);
+    assert(result.groups.back().items.back() == L"B");
+
+    std::ofstream(file)
+        << R"({"monitors":[],"groups":[{"name":"first","items":["A"]},{"name":"middle","collapsed":true,"items":["B"]},{"name":"renamed","ungrouped":true,"items":["C"]}]})";
+    auto reorder = load(file);
+    assert(reorder.groupCount() == 3 && reorder.groups[2].title == L"renamed");
+    assert(reorder.groupHeight(reorder.groups.back(), 2) == 0);
+    std::vector<int> starts{4, 96, 132, 224};
+    assert(Layout::groupGapAt(starts, 4) == 0 && Layout::groupGapAt(starts, 223) == 3);
+    assert(Layout::groupGapAt({4, 96}, 96) == 1);
+    for (size_t from = 0; from < 3; ++from)
+        for (size_t gap = 0; gap <= 3; ++gap) {
+            auto moved = reorder;
+            moved.reorderAtGap(from, gap);
+            auto dest = gap > from ? gap - 1 : gap;
+            assert(moved.groups[dest].title == reorder.groups[from].title);
+            save(moved, file);
+            auto reopened = load(file);
+            assert(reopened.groupCount() == 3);
+            for (size_t i = 0; i < 3; i++) {
+                assert(reopened.groups[i].items == moved.groups[i].items);
+                assert(reopened.groups[i].collapsed == moved.groups[i].collapsed);
+                assert(!reopened.groups[i].unassigned);
+            }
+            assert(reopened.reconcile({L"A", L"B", L"C", L"new"}));
+            assert(reopened.groups.back().items == std::vector<Key>{L"new"});
+            assert(reopened.groupHeight(reopened.groups.back(), 3) == 16 + reopened.row());
+            reopened.move(L"new", 1, 0);
+            assert(reopened.groupHeight(reopened.groups.back(), 3) == 0);
+        }
+    reorder.reorderAtGap(2, 0);
+    reorder.remove(0);
+    reorder.remove(1);
+    reorder.remove(0);
+    assert(reorder.groupCount() == 0);
+    assert(reorder.groups.back().items == std::vector<Key>({L"C", L"B", L"A"}));
+    assert(!reorder.groups.back().collapsed);
+    assert(!reorder.reconcile({L"A", L"B", L"C"}));
+    save(reorder, file);
+    assert(load(file).groups.back().items == reorder.groups.back().items);
+    std::ofstream(file)
+        << R"({"iconSize":48,"groups":[{"name":"Legacy","items":["1"]},{"name":"","items":["2"]}],"monitors":[]})";
+    auto old = load(file);
+    assert(old.showLabels && old.tile() == 120 && old.iconSize() == 48);
+    assert(old.groups.size() == 2 && old.groups.front().title == L"Legacy" &&
+           old.groups.back().items[0] == L"2");
+    puts("Layout, group insertion, legacy migration and persistence tests passed");
+}
