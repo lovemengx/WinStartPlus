@@ -1,3 +1,4 @@
+#include "platform/startup.h"
 #include "identity.h"
 #include <xamlom.h>
 #include <shellapi.h>
@@ -9,7 +10,6 @@
 
 namespace fs = std::filesystem;
 namespace {
-constexpr wchar_t runPath[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 enum Action {
     Toggle = 1,
     Reset,
@@ -97,6 +97,7 @@ void addIcon() {
     Shell_NotifyIconW(NIM_ADD, &tray);
     report(status);
 }
+// 托盘进程只负责连接并监测宿主，所有 XAML 操作都在宿主的 UI 线程上执行。
 void attach() {
     if (paused)
         return;
@@ -137,18 +138,6 @@ void attach() {
     }
 }
 
-std::wstring launchCommand() {
-    wchar_t exe[32768]{};
-    GetModuleFileNameW(nullptr, exe, 32768);
-    return std::wstring(L"\"") + exe + L"\"";
-}
-bool startup() {
-    wchar_t buf[32768]{};
-    DWORD len = sizeof(buf);
-    return RegGetValueW(HKEY_CURRENT_USER, runPath, L"WinStartPlus", RRF_RT_REG_SZ, nullptr, buf, &len) ==
-               ERROR_SUCCESS &&
-           launchCommand() == buf;
-}
 void command(int action) {
     if (action == Toggle) {
         paused = !paused;
@@ -168,10 +157,7 @@ void command(int action) {
                         L"WinStartPlus", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES)
             SetPropW(window, revisionProp, HANDLE(INT_PTR(++revision)));
     } else if (action == AutoStart) {
-        auto cmd = launchCommand();
-        auto rc = startup() ? RegDeleteKeyValueW(HKEY_CURRENT_USER, runPath, L"WinStartPlus")
-                            : RegSetKeyValueW(HKEY_CURRENT_USER, runPath, L"WinStartPlus", REG_SZ, cmd.c_str(),
-                                              DWORD((cmd.size() + 1) * sizeof(wchar_t)));
+        auto rc = plusmenu::startup::toggle();
         if (rc)
             report(tr(L"登录启动设置失败", L"Failed to update login preference"), true);
     } else if (action == Exit)
@@ -185,7 +171,8 @@ void menu() {
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, Toggle, paused ? tr(L"继续", L"Resume") : tr(L"暂停", L"Pause"));
     AppendMenuW(m, MF_STRING, Reset, tr(L"恢复默认布局…", L"Reset layout…"));
-    AppendMenuW(m, MF_STRING | (startup() ? MF_CHECKED : 0), AutoStart, tr(L"登录时启动", L"Start at login"));
+    AppendMenuW(m, MF_STRING | (plusmenu::startup::enabled() ? MF_CHECKED : 0), AutoStart,
+                tr(L"登录时启动", L"Start at login"));
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, Exit, tr(L"退出", L"Exit"));
     POINT pt{};
@@ -278,7 +265,8 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
     CloseHandle(instance);
     return 0;
 } catch (...) {
-    MessageBoxW(nullptr, tr(L"无法读取或释放 WinStartPlus 组件。", L"Could not read or extract WinStartPlus."),
+    MessageBoxW(nullptr,
+                tr(L"无法读取或释放 WinStartPlus 组件。", L"Could not read or extract WinStartPlus."),
                 L"WinStartPlus", MB_ICONERROR);
     return 1;
 }

@@ -1,0 +1,178 @@
+#include "session.h"
+
+namespace plusmenu::ui {
+
+// 清理旧的视图引用，再按同一份网格坐标建立标题、磁贴和拖放热区。
+void Session::layout() {
+    const bool afterResize = resizingSurface;
+    resizingSurface = false;
+    const bool afterDrop = transition.released != 0;
+    reorder.stopMotion();
+    clearDragSurface();
+    ++generation;
+    folders.clearPreviews();
+    cells.restore();
+    offsets.clear();
+    slots.clear();
+    plan = {};
+    closeEditor(true);
+    rows.clear();
+    editors.clear();
+    overlay.Children().Clear();
+    zonesEnabled = false;
+    auto wrap = list.ItemsPanelRoot().try_as<ItemsWrapGrid>();
+    if (!wrap)
+        return;
+    int width = int(menuWidth());
+    if (width < state.tile())
+        return;
+    int pitch = state.pitch(), row = state.row();
+    tileTheme = main.ActualTheme();
+    auto color =
+        tileTheme == ElementTheme::Dark ? Windows::UI::Colors::White() : Windows::UI::Colors::Black();
+    color.A = tileTheme == ElementTheme::Dark ? 25 : 15;
+    if (Windows::UI::ViewManagement::AccessibilitySettings().HighContrast())
+        color.A = 0;
+    tileBrush = SolidColorBrush(color);
+    columns = state.columnsForList(width);
+    cells.put(wrap, ItemsWrapGrid::ItemWidthProperty(), box_value(double(pitch)));
+    cells.put(wrap, ItemsWrapGrid::ItemHeightProperty(), box_value(double(row)));
+    cells.put(wrap, ItemsWrapGrid::MaximumRowsOrColumnsProperty(), box_value(columns));
+    plan = GridPlan(state, columns);
+    constexpr int x = 0; // Overlay and native list share the same grid column.
+    for (size_t idx = 0; idx < state.groups.size(); ++idx) {
+        auto& g = state.groups[idx];
+        int header = Layout::headerHeight(g);
+        int y = plan.starts[idx];
+        if (g.unassigned) {
+            Grid divider;
+            rows.push_back(divider);
+            if (g.items.empty())
+                continue;
+            divider.Height(header);
+            divider.Width(width);
+            divider.IsHitTestVisible(false);
+            Border line;
+            line.Height(1);
+            line.VerticalAlignment(VerticalAlignment::Center);
+            line.Background(SolidColorBrush(tileTheme == ElementTheme::Dark ? Windows::UI::Colors::White()
+                                                                            : Windows::UI::Colors::Black()));
+            line.Opacity(.24);
+            divider.Children().Append(line);
+            Canvas::SetTop(divider, y);
+            overlay.Children().Append(divider);
+        } else {
+            heading(idx, y);
+        }
+        auto [bandTop, bandEnd] = state.creationBand(idx, y);
+        if (bandEnd < y + header)
+            dropZone(x, y, width, header, idx, g.items.size());
+        newGroupZone(x, bandTop, width, bandEnd - bandTop, idx);
+
+        if (g.collapsed)
+            continue;
+        for (size_t j = 0; j < g.items.size(); ++j) {
+            auto rect = state.tileSlot(y, int(j), columns, header);
+            int a = rect.left, b = rect.top;
+            slots[g.items[j]] = {float(a), float(b)};
+            dropZone(x + a, b, pitch / 4, row, idx, j);
+            // 不能整除时把余数留给右边缘，避免两块磁贴之间漏掉一个像素。
+            int right = pitch * 3 / 4;
+            dropZone(x + a + right, b, pitch - right, row, idx, j + 1);
+        }
+        int count = int(g.items.size());
+        for (int first = 0; first < count; first += columns) {
+            int end = std::min(first + columns, count);
+            int left = (end - first) * pitch;
+            dropZone(left, y + header + first / columns * row, width + 24 - left, row, idx, end, true);
+        }
+    }
+    int y = plan.bottom;
+    int tail = std::max(40, int(main.ActualHeight()) - 152 - y);
+    newGroupZone(x, y, width + 24, tail, state.groupCount(), true);
+    reorder.mount(overlay, state.tile());
+    indicator = insertionHint();
+    indicator.Visibility(Visibility::Collapsed);
+    overlay.Children().Append(indicator);
+    // 透明热区超出父控件时会被裁剪。填充可用空间，但不能把末尾的拖放提示计入滚动范围。
+    int height = std::max(plan.bottom, int(main.ActualHeight()) - 172);
+    for (auto e : {FE(list), pinned, FE(wrap)}) {
+        cells.put(e, FE::MinHeightProperty(), box_value(double(height)));
+        cells.put(e, FE::MaxHeightProperty(), box_value(double(height)));
+    }
+    for (unsigned i = 0; i < ids.size(); ++i) {
+        auto c = list.ContainerFromIndex(i).try_as<FE>();
+        if (!c)
+            continue;
+        if (!slots.contains(ids[i])) {
+            cells.put(c, UIElement::OpacityProperty(), box_value(0.));
+            cells.put(c, UIElement::IsHitTestVisibleProperty(), box_value(false));
+            cells.put(c, Control::IsTabStopProperty(), box_value(false));
+            continue;
+        }
+        {
+            styleTile(c);
+            if (state.iconSize() > 32 && !state.previewScale && !state.previewTile)
+                if (auto image = find(c, L"Logo").try_as<Image>())
+                    sharpen(weak_from_this(), make_weak(image), ids[i], generation,
+                            int(std::ceil(state.iconSize() * dpi)));
+        }
+        TranslateTransform delta;
+        cells.put(c, UIElement::RenderTransformProperty(), delta);
+        offsets.emplace(ids[i], delta);
+    }
+    list.UpdateLayout();
+    // Use the arranged bounds so theme-specific grid row heights do not offset the icon.
+    for (unsigned i = 0; i < ids.size(); ++i) {
+        auto item = list.ContainerFromIndex(i).try_as<FE>();
+        if (!item || !offsets.contains(ids[i]))
+            continue;
+        for (auto name : {L"LogoContainer", L"DisplayNameAndDownloadIconContainer"}) {
+            auto part = find(item, name);
+            if (!part || part.ActualHeight() <= 0)
+                continue;
+            bool logo = part.Name() != L"DisplayNameAndDownloadIconContainer";
+            auto p = origin(part, item);
+            // The native folder hover animations own these parts' RenderTransform.
+            double dx = (logo ? (state.tile() - part.ActualWidth()) / 2 : 6.) - p.X;
+            double dy = (logo ? state.iconTop() + (state.iconSize() - part.ActualHeight()) / 2
+                              : state.tile() - part.ActualHeight() - 4) -
+                        p.Y;
+            if (std::abs(dx) > .5 || std::abs(dy) > .5) {
+                auto m = part.Margin();
+                cells.put(part, FE::MarginProperty(),
+                          box_value(Thickness{m.Left + dx, m.Top + dy, m.Right - dx, m.Bottom - dy}));
+            }
+        }
+    }
+    position();
+    dirty = false;
+    if (afterDrop || afterResize) {
+        // New items can still play their native entrance at the flat list position.
+        // Present the reconciled slots while the underlying controls finish arranging.
+        beginDragSurface(true);
+        revealAt = GetTickCount64() + (afterResize ? 260 : 420);
+        timer.Interval(std::chrono::milliseconds(16));
+    }
+}
+
+void Session::position() {
+    folders.refresh();
+    for (unsigned i = 0; i < ids.size(); ++i) {
+        if (ids[i] == drag)
+            continue;
+        auto off = offsets.find(ids[i]);
+        if (off == offsets.end())
+            continue;
+        auto c = containers.at(i);
+        if (!c || !c.IsLoaded())
+            continue;
+        auto p = origin(c, overlay), goal = slots.at(ids[i]);
+        if (std::abs(p.X - goal.X) > 0.5)
+            off->second.X(off->second.X() + goal.X - p.X);
+        if (std::abs(p.Y - goal.Y) > 0.5)
+            off->second.Y(off->second.Y() + goal.Y - p.Y);
+    }
+}
+
+} // namespace plusmenu::ui

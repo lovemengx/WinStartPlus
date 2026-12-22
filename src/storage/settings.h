@@ -1,5 +1,5 @@
 #pragma once
-#include "layout.h"
+#include "../core/layout.h"
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <fstream>
@@ -81,6 +81,7 @@ inline void save(const Layout& state, const fs::path& path) {
     }
     root.SetNamedValue(L"monitors", screens);
     auto data = winrt::to_string(root.Stringify());
+    // 先写完临时文件再原子替换，避免中途退出破坏上一次保存的布局。
     fs::path temp = path.wstring() + L".tmp";
     std::ofstream stream(temp, std::ios::binary | std::ios::trunc);
     stream.exceptions(std::ios::badbit | std::ios::failbit);

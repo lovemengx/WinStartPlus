@@ -34,12 +34,15 @@ if ($Probe) {
 
 
 if ($Test) {
-    Invoke-Compiler tests\layout.cpp /Fe:build\layout-tests.exe windowsapp.lib
+    Invoke-Compiler tests\layout.cpp tests\core\grid.cpp /Fe:build\layout-tests.exe windowsapp.lib
     & .\build\layout-tests.exe
     if($LASTEXITCODE) { throw 'Tests failed' }
     exit 0
 }
-Invoke-Compiler /LD src\enhance.cpp /Fe:build\WinStartPlus.ui.dll windowsapp.lib ole32.lib user32.lib shell32.lib gdi32.lib /link /implib:build\WinStartPlus.ui.lib /OPT:REF /OPT:ICF
+# 多个界面源文件复用相同的 WinRT 预编译头，最终仍嵌入一个 EXE。
+$uiSources = Get-ChildItem -Path src\ui\*.cpp -Exclude session.cpp | ForEach-Object FullName
+Invoke-Compiler /c /Ycsession.h /Fpbuild\ui.pch src\ui\session.cpp
+Invoke-Compiler /MP3 /Yusession.h /Fpbuild\ui.pch /LD @uiSources build\session.obj /Fe:build\WinStartPlus.ui.dll windowsapp.lib ole32.lib user32.lib shell32.lib gdi32.lib /link /implib:build\WinStartPlus.ui.lib /OPT:REF /OPT:ICF
 & rc.exe /nologo /fo build\winstartplus.res src\winstartplus.rc
 if($LASTEXITCODE) {throw 'Resource build failed'}
 Invoke-Compiler src\main.cpp build\winstartplus.res /Fe:dist\WinStartPlus.exe user32.lib ole32.lib shell32.lib advapi32.lib gdi32.lib /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /OPT:REF /OPT:ICF

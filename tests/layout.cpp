@@ -1,7 +1,7 @@
 #include <windows.h>
 #undef GetCurrentTime
 #include <winrt/Windows.Foundation.h>
-#include "../src/settings.h"
+#include "../src/storage/settings.h"
 #include <cassert>
 #include <cstdio>
 using namespace plusmenu;
@@ -37,9 +37,9 @@ void testResize(const wchar_t* file) {
     const auto office = model.groups[3].items;
     assert(office == std::vector<Key>({L"a", L"b", L"moved"}));
     model.tileSize = 56;
-    assert(model.columnsForList(475 - Layout::panelInset) == 6);
-    assert(model.columnsForList(476 - Layout::panelInset) == 7);
-    assert(model.columnsForList(477 - Layout::panelInset) == 7);
+    assert(model.columnsForList(463 - Layout::panelInset) == 6);
+    assert(model.columnsForList(464 - Layout::panelInset) == 7);
+    assert(model.columnsForList(465 - Layout::panelInset) == 7);
     assert(model.measureWidth(1920) >= 1920 && model.measureWidth(800) >= 980);
     Layout many;
     many.groups[0].items.resize(55);
@@ -65,7 +65,7 @@ void testResize(const wchar_t* file) {
                         auto cell = model.tileSlot(top, j, cols, Layout::headerHeight(group));
                         assert(cell.left + cell.width <= width - Layout::panelInset &&
                                cell.top + cell.height <= bottom);
-                        assert(cell.left == (j % cols) * (tile + 4));
+                        assert(cell.left == (j % cols) * (tile + 2));
                         assert(cell.top == top + (group.unassigned ? 16 : 32) + j / cols * (tile + 4));
                     }
                 top = bottom;
@@ -80,7 +80,42 @@ void testResize(const wchar_t* file) {
         assert(model.groups[3].items == office && model.groups.back().items == std::vector<Key>{L"other"});
     }
 }
+// 只在 build 目录中模拟反复缩放、拖入已有文件夹、移出和重新读取配置。
+void testRepeatedChanges(const wchar_t* file) {
+    Layout state;
+    state.groups = {{L"系统", false, {L"A", L"folder@1", L"B"}},
+                    {L"空组", false, {}},
+                    {L"办公", false, {L"C", L"D"}},
+                    {L"", false, {}, true}};
+    const std::vector<Key> pins{L"A", L"folder@1", L"B", L"C", L"D"};
+    state.folderOrder = {L"folder@1"};
+    for (int cycle = 0; cycle < 100; ++cycle) {
+        state.tileSize = cycle % 2 ? Layout::minTile : Layout::maxTile;
+        state.showLabels = cycle % 3 != 0;
+        auto width = cycle % 2 ? minimumPanel(state.tile()).width : 1440;
+        state.screens[L"screen"] = {0, 0, width, minimumPanel(state.tile()).height};
+        assert(state.reconcile({L"A", L"folder@1", L"B", L"C"}, L"folder@1", L"D"));
+        assert(state.groups[0].items == std::vector<Key>({L"A", L"folder@1", L"B"}));
+        assert(state.groups[2].items == std::vector<Key>{L"C"});
+        assert(state.reconcile(pins));
+        assert(state.groups.back().items == std::vector<Key>{L"D"});
+        state.move(L"D", 2, 1);
+        state.moveGroup(2, 0);
+        save(state, file);
+        state = load(file);
+        assert(!state.reconcile(pins));
+        assert(state.groups[0].title == L"办公");
+        assert(state.groups[0].items == std::vector<Key>({L"C", L"D"}));
+        assert(state.groups[2].items.empty() && state.groups.back().items.empty());
+        assert(state.screens.at(L"screen").width == width && state.showLabels == (cycle % 3 != 0));
+        state.moveGroup(0, 2);
+    }
+}
+void testDropTargets();
+void testPinSync();
 int main() {
+    testDropTargets();
+    testPinSync();
     FolderTransition transition;
     assert(!transition.waiting(1000));
     transition.fromFolder = true;
@@ -113,9 +148,9 @@ int main() {
     for (int side : {96, 72, 120}) {
         l.tileSize = side;
         l.scale = side == 96 ? 32 : side == 72 ? 24 : 48;
-        assert(l.tile() == side && l.pitch() == side + 4 && l.row() == l.pitch());
-        assert(l.columnsForList(3 * side + 8) == 3);
-        assert(l.columnsForList(3 * side + 7) == 2);
+        assert(l.tile() == side && l.pitch() == side + 2 && l.row() == side + 4);
+        assert(l.columnsForList(3 * side + 4) == 3);
+        assert(l.columnsForList(3 * side + 3) == 2);
         Group g{L"test", false, {L"1", L"2", L"3"}};
         assert(l.groupHeight(g, 3) == 32 + side + 4);
         assert(l.groupHeight(g, 2) == 32 + 2 * (side + 4));
@@ -136,6 +171,7 @@ int main() {
     l.groups.front().collapsed = true;
     const auto file = L"build/layout-test.json";
     testResize(file);
+    testRepeatedChanges(file);
     Layout full;
     full.scale = 24;
     full.tileSize = 72;
@@ -144,9 +180,9 @@ int main() {
         full.groups[0].items.push_back(std::to_wstring(i));
     full.groups[1].items = {L"new"};
     assert(full.rowGap(790, 0, 10, 10) == 10);
-    assert(full.rowGap(9 * 76 + 36, 0, 10, 10) == -1);
-    assert(full.rowGap(9 * 76 + 60, 0, 10, 10) == 10);
-    assert(full.rowGap(9 * 76 + 5, 0, 10, 10) == 9);
+    assert(full.rowGap(9 * 74 + 36, 0, 10, 10) == -1);
+    assert(full.rowGap(9 * 74 + 60, 0, 10, 10) == 10);
+    assert(full.rowGap(9 * 74 + 5, 0, 10, 10) == 9);
     auto projected = full;
     projected.move(L"new", 0, full.rowGap(790, 0, 10, 10));
     assert(full.groups[0].items.size() == 10 && projected.groups[0].items.at(10) == L"new");
@@ -289,5 +325,5 @@ int main() {
     assert(old.showLabels && old.tile() == 120 && old.iconSize() == 48);
     assert(old.groups.size() == 2 && old.groups.front().title == L"Legacy" &&
            old.groups.back().items[0] == L"2");
-    puts("Layout, group insertion, legacy migration and persistence tests passed");
+    puts("Grid, drop, resize, pin sync, migration, persistence and 100 model round trips passed");
 }

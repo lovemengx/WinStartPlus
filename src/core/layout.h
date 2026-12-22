@@ -1,4 +1,5 @@
 #pragma once
+#include "panel.h"
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -14,67 +15,9 @@ struct Group {
     std::vector<Key> items;
     bool unassigned{};
 };
-struct Bounds {
-    int left{}, top{}, width{}, height{};
-};
-inline Bounds minimumPanel(int tile) {
-    // Native horizontal insets plus clearance for the scroll thumb. Search, title and footer stay visible.
-    return {0, 0, tile + 64, tile + 175};
-}
-inline Bounds fitPanel(Bounds b, const Bounds& screen, int tile) {
-    auto minimum = minimumPanel(tile);
-    b.width = std::clamp(b.width, std::min(minimum.width, screen.width), screen.width);
-    b.height = std::clamp(b.height, std::min(minimum.height, screen.height), screen.height);
-    b.left = std::clamp(b.left, 0, screen.width - b.width);
-    b.top = std::clamp(b.top, 0, screen.height - b.height);
-    return b;
-}
-inline Bounds resizePanel(Bounds b, const Bounds& screen, int edges, int dx, int dy, int tile) {
-    auto minimum = minimumPanel(tile);
-    if (edges & 1) {
-        dx = std::clamp(dx, -b.left, std::max(0, b.width - minimum.width));
-        b.left += dx;
-        b.width -= dx;
-    }
-    if (edges & 2)
-        b.width = std::min(b.width + dx, screen.width - b.left);
-    if (edges & 4) {
-        dy = std::clamp(dy, -b.top, std::max(0, b.height - minimum.height));
-        b.top += dy;
-        b.height -= dy;
-    }
-    if (edges & 8)
-        b.height = std::min(b.height + dy, screen.height - b.top);
-    return fitPanel(b, screen, tile);
-}
-
-// Do not reconcile a transient, partially rebuilt Windows list while resizing.
-struct ResizeGuard {
-    unsigned long long until = 0;
-    void finish(unsigned long long now) {
-        until = now + 600;
-    }
-    bool defer(bool dragging, unsigned long long now) const {
-        return dragging || now < until;
-    }
-};
-
-// Keep the grouped tiles on screen while Windows recycles its flat list.
-struct FolderTransition {
-    bool fromFolder = false;
-    unsigned long long released = 0, lastChange = 0;
-    void finish(unsigned long long now) {
-        fromFolder = false;
-        if (!released)
-            released = lastChange = now;
-    }
-    bool waiting(unsigned long long now) const {
-        return released && now - released < 1100 && (now - released < 350 || now - lastChange < 100);
-    }
-};
 struct Layout {
     std::vector<Group> groups{{L"", false, {}, true}};
-    // The trailing row is only a layout slot for loose pins, never a sortable group.
+    // 最后一项始终是未分组容器。它不参与分组排序，空时也不占用屏幕。
     size_t groupCount() const {
         return groups.size() - 1;
     }
@@ -91,7 +34,8 @@ struct Layout {
     std::map<Key, Bounds> screens;
 
     static constexpr int minIcon = 16, maxIcon = 64, minTile = 56, maxTile = 160;
-    static constexpr int gutter = 4, headingHeight = 32, panelInset = 60;
+    // 水平间距和垂直间距独立，换行与鼠标命中必须使用相同的列步长。
+    static constexpr int columnGap = 2, rowGapSize = 4, headingHeight = 32, panelInset = 60;
     int measureWidth(int screenWidth) const {
         // Reserve at least one extra native column for additions on compact desktops.
         int count = 0;
@@ -121,13 +65,13 @@ struct Layout {
                 (available - span) / 2 + index / folderSide * step, size, size};
     }
     int pitch() const {
-        return tile() + gutter;
+        return tile() + columnGap;
     }
     int row() const {
-        return pitch();
+        return tile() + rowGapSize;
     }
     int columnsForList(int width) const {
-        return std::max(1, (width + gutter) / pitch());
+        return std::max(1, (width + columnGap) / pitch());
     }
     int columns(int width) const {
         return columnsForList(width - 64);
@@ -148,7 +92,7 @@ struct Layout {
         if (g.unassigned && g.items.empty())
             return 0;
         if (g.collapsed || g.items.empty())
-            return headingHeight + gutter;
+            return headingHeight + rowGapSize;
         return headerHeight(g) + ((int(g.items.size()) + cols - 1) / cols) * row();
     }
     Bounds tileSlot(int top, int index, int cols, int header = headingHeight) const {
@@ -170,6 +114,7 @@ struct Layout {
     }
     // Folder containers have no AutomationId. Remember their native order independently
     // of the group order, and use the drop target as the replacement slot.
+    // Windows 决定哪些应用仍被固定，本地只维护分组和相对次序。
     bool reconcile(const std::vector<Key>& pins, const Key& target = {}, const Key& source = {}) {
         std::set<Key> remaining(pins.begin(), pins.end());
         bool changed = false;

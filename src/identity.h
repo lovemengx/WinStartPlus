@@ -26,4 +26,4 @@ inline constexpr UINT notifyTray = WM_APP + 28;
 inline constexpr wchar_t stateProp[] = L"WinStartPlus.State";
 inline constexpr wchar_t revisionProp[] = L"WinStartPlus.Revision";
 inline constexpr wchar_t probeProp[] = L"WinStartPlus.Preview";
-inline constexpr wchar_t brand[] = L"WinStartPlus v0.5.8";
+inline constexpr wchar_t brand[] = L"WinStartPlus v0.5.9";

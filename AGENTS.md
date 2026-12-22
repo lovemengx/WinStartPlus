@@ -22,6 +22,14 @@ Use PowerShell 7 and Visual Studio 2022 or later with the x64 C++ desktop worklo
 - `.\build.ps1 -Probe` builds and runs an optional one-shot XAML inspection of the Chinese Start menu. It records element geometry and local app identifiers in the ignored build directory. Run it only on a test desktop with Start already initialized.
 - `.\dist\WinStartPlus.exe --exit` disables the enhancement. Verify the version label disappears and previous Start dimensions and pins return.
 
+Desktop regression uses PowerShell 7, UI Automation, System.Drawing, WinForms and the Windows Export-StartLayout cmdlet. Reserve a Chinese Windows 11 test account on a single 100% primary display with at least 850×1032 usable pixels. Run the project EXE first, save a regular menu size and close Start. Keep test output under build/ private.
+
+- `.\tests\performance.ps1 -Cycles 12` measures opening frames after one warm-up with a normal-width panel.
+- `.\tests\tray.ps1` checks pause and resume on the Chinese test desktop. Begin with enhancement active, a normal-width menu closed, and a saved layout.
+- `.\tests\system.ps1 -Scenario All -Repeats 2` runs continuous drag and resize, edges, first group, resize, groups and appearance. Use `.\tests\system.ps1 -Scenario Stress -Repeats 5` for five continuous passes. Requires 15–40 loose or grouped pins without folders. The script restarts the program and temporarily replaces its layout. Do not touch the pointer during the run.
+- `.\tests\system.ps1 -Scenario Folders -AllowPinChanges` is separate. It requires exactly 27 app pins, no folders, and a disposable test account. Windows folder changes are real. Check the resulting order even on failure. Never use the local JSON backup to restore Windows pins.
+- `tests/menu-input.ps1` is a helper for these scripts. See tests/manual-checks.md for expected results and recovery.
+
 For documentation changes, run these PowerShell commands from the workspace root.
 
 - `Get-ChildItem -Force` lists files, including hidden configuration.

@@ -1,0 +1,318 @@
+param([ValidateSet('Resize','Groups','Appearance','Edges','FirstGroup','Folders','Stress','All')][string]$Scenario='All',
+      [ValidateRange(1,20)][int]$Repeats=2,[switch]$AllowPinChanges)
+$ErrorActionPreference='Stop'
+. "$PSScriptRoot\menu-input.ps1"
+$root=(Resolve-Path "$PSScriptRoot\..").Path
+$app=Join-Path $root 'dist\WinStartPlus.exe'
+$backup=Join-Path $root ('build\desktop-'+[guid]::NewGuid().ToString('N'))
+$mouse=[Windows.Forms.Cursor]::Position
+$area=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+Assert-Menu ($area.Width -ge 850 -and $area.Height -ge 1032) 'Use a primary display with at least 850x1032 available'
+Assert-Menu (!(Test-StartActive)) 'Close Start before testing'
+Assert-Menu ((Get-Process WinStartPlus).Path -eq $app) 'Run the project build first'
+$original=Read-MenuLayout
+$items=@($original.groups.items)
+Assert-Menu ($items.Count -ge 15 -and $items.Count -le 40 -and !$original.folderOrder.Count -and $original.monitors.Count -eq 1) 'Use a single test monitor and 15-40 pins without folders'
+New-Item -ItemType Directory -Path $backup|Out-Null
+Write-Host "Test data: $backup"
+function Stop-TestApp {
+    & $app --exit
+    Wait-UI 1250
+    Assert-Menu (!(Get-Process WinStartPlus -ErrorAction SilentlyContinue)) 'Exit failed'
+}
+function Start-TestApp {
+    Start-Process $app -WindowStyle Hidden
+    Wait-UI 1800
+}
+function Reset-Fixture {
+    Close-Menu
+    Stop-TestApp
+    $fixture=Get-Content "$backup\layout.json" -Raw|ConvertFrom-Json
+    $fixture.iconSize=29
+    $fixture.tileSize=56
+    $fixture.showLabels=$false
+    $fixture.monitors[0].x=12
+    $fixture.monitors[0].y=30
+    $fixture.monitors[0].w=721
+    $fixture.monitors[0].h=990
+    $fixture.groups=@(
+        @{name='A';collapsed=$false;ungrouped=$false;items=@($items[0..10])}
+        @{name='B';collapsed=$false;ungrouped=$false;items=@($items[11..13])}
+        @{name='C';collapsed=$false;ungrouped=$false;items=@($items[14..($items.Count-1)])}
+    )
+    $fixture|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $layoutFile -Encoding utf8NoBOM
+    Start-TestApp
+    Open-Menu
+    $box=Get-PanelBox
+    Assert-Menu ($box.X -eq 12 -and $box.Y -eq 30 -and $box.Width -eq 721 -and $box.Height -eq 990) "Unexpected geometry: $box"
+    Assert-Menu (((Read-MenuLayout).groups.items -join '|') -ceq ($items -join '|')) 'Pins changed on startup'
+}
+# 用固定区域内每个像素与基准图比较。记录短暂的错位，不能只检查松手后的最终布局。
+function Start-Anchor([int]$x=72,[int]$y=168) {
+    $script:region=[Drawing.Rectangle]::new(($x-14),($y-14),28,28)
+    $script:anchor=Get-MenuFrame $script:region
+    $script:deviations=[Collections.Generic.List[double]]::new()
+}
+function Test-Anchor {
+    $frame=Get-MenuFrame $script:region
+    $sum=0
+    for($j=0;$j -lt 28;$j+=3){
+        for($k=0;$k -lt 28;$k+=3){
+            $a=$script:anchor.GetPixel($j,$k)
+            $b=$frame.GetPixel($j,$k)
+            $sum+=[math]::Abs($a.R-$b.R)+[math]::Abs($a.G-$b.G)+[math]::Abs($a.B-$b.B)
+        }
+    }
+    $frame.Dispose()
+    $script:deviations.Add([Math]::Round($sum/300,2))
+}
+function Complete-Anchor([string]$name) {
+    $peak=($script:deviations|Measure-Object -Maximum).Maximum
+    $script:anchor.Dispose()
+    Write-Host "$name samples=$($script:deviations.Count) peak=$peak"
+    $script:deviations | Set-Content "$backup\$name.txt"
+    Assert-Menu ($peak -lt 18) "Unrelated icon changed in $name"
+}
+function Test-Resize {
+    Reset-Fixture
+    for($n=1;$n -le $Repeats;$n++){
+        Start-Anchor
+        Invoke-MenuDrag 730 1017 74 167 23 3 110 {Test-Anchor} 850
+        $small=Get-PanelBox
+        Write-Host "Minimum $small"
+        Assert-Menu ($small.Width -eq 120 -and $small.Height -eq 231) "Minimum: $small"
+        Move-MenuPointer 83 165
+        [MenuMouse]::mouse_event(2048,0,0,-3600,[UIntPtr]::Zero)
+        Wait-UI 420
+        [MenuMouse]::mouse_event(2048,0,0,6000,[UIntPtr]::Zero)
+        Wait-UI 600
+        Invoke-MenuDrag 129 258 730 1017 25 2 90 {Test-Anchor} 850
+        Complete-Anchor "corner$n"
+        Assert-Menu ((Get-PanelBox).Width -eq 721) 'Corner restore failed'
+        Start-Anchor
+        Invoke-MenuDrag 730 509 473 509 10 2 100 {Test-Anchor}
+        Invoke-MenuDrag 473 509 730 509 9 3 100 {Test-Anchor}
+        Complete-Anchor "width$n"
+        Assert-Menu (((Read-MenuLayout).groups.items -join '|') -ceq ($items -join '|')) 'Resize changed group order'
+    }
+}
+function Test-Edges {
+    Reset-Fixture
+    # 左、上、右、下及四角。每次压到最小，再从新的边框位置拖回原尺寸。
+    foreach($mask in 1,2,4,8,5,6,9,10){
+        $left=$mask -band 1
+        $right=$mask -band 2
+        $top=$mask -band 4
+        $bottom=$mask -band 8
+        $x=if($left){14}elseif($right){730}else{360}
+        $y=if($top){32}elseif($bottom){1017}else{520}
+        $tx=if($left){697}elseif($right){38}else{$x}
+        $ty=if($top){970}elseif($bottom){56}else{$y}
+        Invoke-MenuDrag $x $y $tx $ty 12 4 130 -settle 860
+        $small=Get-PanelBox
+        $expectedW=if($left -or $right){120}else{721}
+        $expectedH=if($top -or $bottom){231}else{990}
+        Write-Host "Edge $mask $small"
+        Assert-Menu ($small.Width -eq $expectedW -and $small.Height -eq $expectedH) "Unexpected minimum $small"
+        Assert-Menu (($left -and $small.Right -eq 733) -or (!$left -and $small.Left -eq 12)) 'Horizontal drift'
+        Assert-Menu (($top -and $small.Bottom -eq 1020) -or (!$top -and $small.Top -eq 30)) 'Vertical drift'
+        $sx=if($left){$small.Left+2}elseif($right){$small.Right-3}else{$x}
+        $sy=if($top){$small.Top+2}elseif($bottom){$small.Bottom-3}else{$y}
+        Invoke-MenuDrag $sx $sy $x $y 11 5 150 -settle 860
+        $restored=Get-PanelBox
+        Assert-Menu ($restored.Equals([Drawing.Rectangle]::new(12,30,721,990))) "Edge restore $restored"
+        Assert-Menu (((Read-MenuLayout).groups.items -join '|') -ceq ($items -join '|')) 'Resize changed order'
+    }
+}
+function Test-FirstGroup {
+    Reset-Fixture
+    Close-Menu
+    Stop-TestApp
+    $fixture=Read-MenuLayout
+    $fixture.groups=@(@{name='';items=$items;ungrouped=$true;collapsed=$false})
+    $fixture|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $layoutFile -Encoding utf8NoBOM
+    Start-TestApp
+    Open-Menu
+    for($n=0;$n -lt 2;$n++){
+        Invoke-MenuDrag 72 152 72 116 18 13 290
+        $g=(Read-MenuLayout).groups
+        Assert-Menu ($g.Count -eq 2 -and $g[0].items.Count -eq 1 -and !$g[0].ungrouped) 'First group missing'
+        Invoke-MenuClick 625 124
+        Wait-UI
+        $g=(Read-MenuLayout).groups
+        Assert-Menu ($g.Count -eq 1 -and $g[0].ungrouped -and $g[0].items.Count -eq $items.Count) 'Last group deletion'
+    }
+}
+
+function Test-Groups {
+    Reset-Fixture
+    Start-Anchor 72 352
+    # 拖到满行的右边缘，源组仍有两枚。松手后第三组合理下移，故只采样松手前。
+    Invoke-MenuDrag 189 259 679 166 27 10 360 {if([MenuMouse]::GetAsyncKeyState(1) -lt 0){Test-Anchor}}
+    Complete-Anchor 'full-row'
+    $g=(Read-MenuLayout).groups
+    Assert-Menu ($g[0].items.Count -eq 12 -and $g[0].items[-1] -eq $items[13]) 'Wrapping failed'
+    Start-Anchor 72 412
+    Invoke-MenuDrag 72 227 161 167 20 9 290 {if([MenuMouse]::GetAsyncKeyState(1) -lt 0){Test-Anchor}}
+    Complete-Anchor 'insert'
+    $g=(Read-MenuLayout).groups
+    Assert-Menu ($g[0].items[2] -eq $items[13]) 'Reorder failed'
+    Invoke-MenuDrag 660 369 660 114
+    Assert-Menu ((Read-MenuLayout).groups[0].name -eq 'C') 'Last group immovable'
+    Invoke-MenuClick 80 124
+    Send-MenuKey '^a'
+    Wait-UI 120
+    Send-MenuKey '427{ENTER}'
+    Wait-UI 500
+
+    Assert-Menu ((Read-MenuLayout).groups[0].name -eq '427') 'Rename failed'
+    Invoke-MenuClick 625 124
+    Wait-UI
+    $g=(Read-MenuLayout).groups
+    Assert-Menu ($g[-1].ungrouped -and $g[-1].items[0] -eq $items[14]) 'Delete lost members'
+}
+function Test-Appearance {
+    Reset-Fixture
+    Invoke-MenuClick 344 610 -Right
+    Invoke-MenuDrag 292 443 486 443
+    Assert-Menu ((Read-MenuLayout).iconSize -eq 64) 'Icon max'
+    Invoke-MenuDrag 448 443 195 443
+    Assert-Menu ((Read-MenuLayout).iconSize -eq 16) 'Icon min'
+    Invoke-MenuDrag 231 500 490 500
+    Assert-Menu ((Read-MenuLayout).tileSize -eq 160) 'Tile max'
+    Invoke-MenuDrag 448 500 194 500
+    Assert-Menu ((Read-MenuLayout).tileSize -eq 56) 'Tile min'
+    Invoke-MenuClick 232 538
+    Assert-Menu ((Read-MenuLayout).showLabels) 'Labels on'
+    Close-Menu
+    Open-Menu
+    Invoke-MenuClick 344 610 -Right
+    Invoke-MenuClick 232 538
+    Assert-Menu (!(Read-MenuLayout).showLabels) 'Labels off'
+    Close-Menu
+}
+function Test-Stress {
+    Reset-Fixture
+    Start-Anchor
+    Move-MenuPointer 730 1017
+    Wait-UI 180
+    [MenuMouse]::Button(2)
+    try {
+        Wait-UI 65
+        # 不松手，连续跨过一列、多列和搜索栏收缩临界点。
+        for($loop=0;$loop -lt $Repeats;$loop++){
+            foreach($step in (1..15 + 14..0)){
+                if([MenuMouse]::GetAsyncKeyState(27) -lt 0){throw 'Cancelled by Escape'}
+                Move-MenuPointer (730-42*$step) (1017-54*$step)
+                Wait-UI 3
+                Test-Anchor
+            }
+        }
+        Wait-UI 200
+    }finally{[MenuMouse]::Button(4)}
+    Wait-UI 1050
+    Complete-Anchor 'continuous-resize'
+    Assert-Menu ((Get-PanelBox).Equals([Drawing.Rectangle]::new(12,30,721,990))) 'Continuous resize drift'
+    Assert-Menu (((Read-MenuLayout).groups.items -join '|') -ceq ($items -join '|')) 'Continuous resize changed order'
+    Confirm-MenuActive
+    Start-Anchor 72 352
+    Move-MenuPointer 189 260
+    Wait-UI 180
+    [MenuMouse]::Button(2)
+    try {
+        Wait-UI 60
+        for($loop=0;$loop -lt $Repeats;$loop++){
+            foreach($step in (1..15 + 14..0)){
+                if([MenuMouse]::GetAsyncKeyState(27) -lt 0){throw 'Cancelled by Escape'}
+                Move-MenuPointer (189+32*$step) (260-6*$step)
+                Wait-UI 4
+                Test-Anchor
+            }
+        }
+        # 回到本组行尾的空白区，禁止停在另一枚磁贴中央。
+        Move-MenuPointer 358 260
+        Wait-UI 330
+    }finally{[MenuMouse]::Button(4)}
+    Wait-UI 1100
+    Complete-Anchor 'continuous-drag'
+    Assert-Menu (((Read-MenuLayout).groups.items -join '|') -ceq ($items -join '|')) 'Continuous drag changed order'
+}
+function Test-Folders {
+    # 此用例仅供独立测试账户使用。原生文件夹会改变 Windows 固定项，不能靠恢复 JSON 撤销。
+    Assert-Menu ($AllowPinChanges -and $items.Count -eq 27) 'Requires -AllowPinChanges and 27 test pins'
+    Close-Menu
+    Stop-TestApp
+    $fixture=Get-Content "$backup\layout.json" -Raw|ConvertFrom-Json
+    $fixture.monitors[0].x=12
+    $fixture.monitors[0].y=30
+    $fixture.monitors[0].w=721
+    $fixture.monitors[0].h=990
+    $fixture.tileSize=56
+    $fixture.iconSize=29
+    $fixture.showLabels=$false
+    $fixture.groups=@()
+    $fixture|ConvertTo-Json -Depth 8|Set-Content $layoutFile -Encoding utf8NoBOM
+    Start-TestApp
+    Open-Menu
+    Wait-UI 700
+    $pins=@((Read-MenuLayout).groups.items)
+    Assert-Menu ($pins.Count -eq 27) 'Incomplete pin snapshot'
+    Close-Menu
+    Stop-TestApp
+    $fixture.groups=@(
+        @{name='A';ungrouped=$false;items=@($pins[0..10])}
+        @{name='B';ungrouped=$false;items=@($pins[24])}
+        @{name='C';ungrouped=$false;items=@($pins[26],$pins[25])}
+        @{name='D';ungrouped=$false;items=@($pins[11..23])}
+    )
+    $fixture|ConvertTo-Json -Depth 8|Set-Content $layoutFile -Encoding utf8NoBOM
+    Start-TestApp
+    Open-Menu
+    Assert-Menu ((Get-PanelBox).Equals([Drawing.Rectangle]::new(12,30,721,990))) 'Unexpected panel'
+    Start-Anchor
+    Invoke-MenuDrag 132 352 72 260 32 15 650 {Test-Anchor} 1500
+    $model=Read-MenuLayout
+    Assert-Menu ($model.folderOrder.Count -eq 1 -and $model.groups[1].items[0] -eq $model.folderOrder[0] -and $model.groups[2].items[0] -eq $pins[26]) 'Incorrect folder target'
+    Invoke-MenuDrag 72 352 72 260 14 6 90 {Test-Anchor} 1500
+    $model=Read-MenuLayout
+    Assert-Menu ($model.groups[2].items.Count -eq 0 -and $model.folderOrder.Count -eq 1) 'Folder rejected pin'
+    Invoke-MenuClick 72 260
+    Wait-UI 550
+    foreach($i in 2,1,0){
+        Confirm-MenuActive
+        $r=Get-PanelBox
+        Assert-Menu ($r.Width -eq 721 -and $r.Height -eq 990) 'Panel changed'
+        Invoke-MenuDrag (229+96*$i) 456 667 746 32 15 650 {Test-Anchor} 1580
+        $model=Read-MenuLayout
+        Assert-Menu ($model.groups[-1].ungrouped -and $model.groups[-1].items.Count -eq (3-$i)) 'Folder extraction failed'
+    }
+    Close-Menu
+    Assert-Menu (!$model.folderOrder.Count) 'Folder should be empty'
+    Complete-Anchor 'folder'
+}
+Copy-Item -LiteralPath $layoutFile -Destination "$backup\layout.json"
+Export-StartLayout -Path "$backup\before.json"
+try {
+    if($Scenario -eq 'Folders'){Test-Folders}
+    if($Scenario -in 'Stress','All'){Test-Stress}
+    if($Scenario -in 'Edges','All'){Test-Edges}
+    if($Scenario -in 'FirstGroup','All'){Test-FirstGroup}
+    if($Scenario -in 'Resize','All'){Test-Resize}
+    if($Scenario -in 'Groups','All'){Test-Groups}
+    if($Scenario -in 'Appearance','All'){Test-Appearance}
+} catch {
+    Write-Warning $_.Exception.Message
+    throw
+} finally {
+    Close-Menu
+    Close-Menu
+    Stop-TestApp
+    Copy-Item -LiteralPath "$backup\layout.json" -Destination $layoutFile -Force
+    Start-TestApp
+    [Windows.Forms.Cursor]::Position=$mouse
+    Export-StartLayout -Path "$backup\after.json"
+    Assert-Menu ((Get-FileHash "$backup\before.json").Hash -eq (Get-FileHash "$backup\after.json").Hash) 'Windows pins changed'
+    Assert-Menu ((Get-FileHash "$backup\layout.json").Hash -eq (Get-FileHash $layoutFile).Hash) 'Layout changed'
+    Write-Host 'Restored layout and verified Windows pins'
+}
+Write-Host "PASS $Scenario"
