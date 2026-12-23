@@ -1,10 +1,12 @@
 #include "session.h"
+#include <atomic>
 
 namespace plusmenu::ui {
 // 仅在发现系统固定列表后，切回它所属的 UI 线程启动增强。
 struct Observer : implements<Observer, IVisualTreeServiceCallback> {
     com_ptr<IXamlDiagnostics> diag;
-    bool started = false;
+    HWND controller = FindWindowW(controllerClass, nullptr);
+    std::atomic_bool started = false;
     HRESULT STDMETHODCALLTYPE OnVisualTreeChange(ParentChildRelation, VisualElement v,
                                                  VisualMutationType type) noexcept override {
         if (started || type != VisualMutationType::Add || !v.Name || wcscmp(v.Name, L"PinnedList"))
@@ -14,16 +16,19 @@ struct Observer : implements<Observer, IVisualTreeServiceCallback> {
             check_hresult(
                 diag->GetIInspectableFromHandle(v.Handle, reinterpret_cast<::IInspectable**>(put_abi(obj))));
             if (auto list = obj.try_as<GridView>()) {
+                list.Dispatcher().RunAsync(
+                    CoreDispatcherPriority::Normal, [list, owner = controller]() noexcept {
+                        if (!GetPropW(owner, stateProp))
+                            return;
+                        try {
+                            auto s = std::make_shared<Session>();
+                            s->begin(list);
+                        } catch (...) {
+                            PostMessageW(FindWindowW(controllerClass, nullptr), notifyStatus,
+                                         GetCurrentProcessId(), to_hresult());
+                        }
+                    });
                 started = true;
-                list.Dispatcher().RunAsync(CoreDispatcherPriority::Normal, [list]() noexcept {
-                    try {
-                        auto s = std::make_shared<Session>();
-                        s->begin(list);
-                    } catch (...) {
-                        PostMessageW(FindWindowW(controllerClass, nullptr), notifyStatus,
-                                     GetCurrentProcessId(), to_hresult());
-                    }
-                });
             }
         } catch (...) {
         }
@@ -46,8 +51,12 @@ struct Tap : implements<Tap, IObjectWithSite> {
             try {
                 init_apartment();
                 auto hr = tree->AdviseVisualTreeChange(obs.get());
-                if (SUCCEEDED(hr))
+                if (SUCCEEDED(hr)) {
+                    // 登录时固定列表可能在初始枚举结束后才创建。
+                    for (int i = 0; i < 40 && !obs->started && GetPropW(obs->controller, stateProp); ++i)
+                        Sleep(250);
                     tree->UnadviseVisualTreeChange(obs.get());
+                }
                 uninit_apartment();
             } catch (...) {
             }

@@ -10,18 +10,11 @@
 
 namespace fs = std::filesystem;
 namespace {
-enum Action {
-    Toggle = 1,
-    Reset,
-    AutoStart,
-    Exit,
-    Status
-};
 HWND window;
 NOTIFYICONDATAW tray{sizeof(tray)};
 DWORD host = 0;
-bool paused = false, zh = true, preview = false, attached = false;
-int revision = 1, waitCount = 0;
+bool zh = true, preview = false, attached = false;
+int retries = 0, waitCount = 0;
 std::wstring status;
 fs::path dll;
 UINT taskbarCreated;
@@ -99,21 +92,21 @@ void addIcon() {
 }
 // 托盘进程只负责连接并监测宿主，所有 XAML 操作都在宿主的 UI 线程上执行。
 void attach() {
-    if (paused)
-        return;
     auto pid = startProcess();
     if (!pid) {
         host = 0;
         report(tr(L"等待开始菜单", L"Waiting for Start"));
         return;
     }
-    if (host == pid) {
+    if (host == pid && !retries) {
         if (!attached && waitCount > 0 && --waitCount == 0)
             report(tr(L"未找到兼容的固定区，系统菜单保持原样。",
                       L"Pinned layout unavailable. Native Start retained."),
                    true);
         return;
     }
+    if (host != pid)
+        retries = 5;
     host = pid;
     attached = false;
     waitCount = 5;
@@ -130,6 +123,10 @@ void attach() {
                 break;
         }
     }
+    // 登录时宿主窗口可能先于 XAML 诊断端点出现。
+    if (FAILED(hr) && --retries > 0)
+        return;
+    retries = 0;
     if (FAILED(hr)) {
         waitCount = 0;
         wchar_t error[200];
@@ -138,50 +135,34 @@ void attach() {
     }
 }
 
-void command(int action) {
-    if (action == Toggle) {
-        paused = !paused;
-        SetPropW(window, stateProp, HANDLE(paused ? INT_PTR(2) : INT_PTR(1)));
-        if (paused)
-            report(tr(L"已暂停", L"Paused"));
-        else if (attached)
-            report(tr(L"已启用", L"Active"));
-        else {
-            host = 0;
-            attach();
-        }
-    } else if (action == Reset) {
-        if (MessageBoxW(window,
-                        tr(L"清除自定义分组、位置和图标尺寸？系统固定项不会改变。",
-                           L"Reset groups, position and size? Windows pins stay intact."),
-                        L"WinStartPlus", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES)
-            SetPropW(window, revisionProp, HANDLE(INT_PTR(++revision)));
-    } else if (action == AutoStart) {
-        auto rc = plusmenu::startup::toggle();
-        if (rc)
-            report(tr(L"登录启动设置失败", L"Failed to update login preference"), true);
-    } else if (action == Exit)
-        DestroyWindow(window);
-    else if (action == Status)
-        MessageBoxW(window, status.c_str(), L"WinStartPlus", MB_OK);
-}
 void menu() {
+    enum {
+        AutoStart = 1,
+        Exit
+    };
     auto m = CreatePopupMenu();
-    AppendMenuW(m, MF_STRING, Status, status.c_str());
-    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(m, MF_STRING, Toggle, paused ? tr(L"继续", L"Resume") : tr(L"暂停", L"Pause"));
-    AppendMenuW(m, MF_STRING, Reset, tr(L"恢复默认布局…", L"Reset layout…"));
-    AppendMenuW(m, MF_STRING | (plusmenu::startup::enabled() ? MF_CHECKED : 0), AutoStart,
-                tr(L"登录时启动", L"Start at login"));
-    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    const bool enabled = plusmenu::startup::enabled();
+    AppendMenuW(m, MF_STRING | (enabled ? MF_CHECKED : 0), AutoStart, tr(L"登录时启动", L"Start at login"));
     AppendMenuW(m, MF_STRING, Exit, tr(L"退出", L"Exit"));
     POINT pt{};
     GetCursorPos(&pt);
     SetForegroundWindow(window);
     auto id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, window, nullptr);
     DestroyMenu(m);
-    if (id)
-        command(id);
+    if (id == Exit)
+        DestroyWindow(window);
+    else if (id == AutoStart) {
+        if (plusmenu::startup::setEnabled(!enabled))
+            MessageBoxW(window, tr(L"无法更新登录启动设置。", L"Failed to update login preference."),
+                        L"WinStartPlus", MB_ICONERROR);
+        else if (!enabled && plusmenu::startup::disabledByWindows()) {
+            MessageBoxW(window,
+                        tr(L"请在 Windows 启动应用设置中启用 WinStartPlus。",
+                           L"Enable WinStartPlus in Windows Startup Apps settings."),
+                        L"WinStartPlus", MB_ICONINFORMATION);
+            ShellExecuteW(window, L"open", L"ms-settings:startupapps", nullptr, nullptr, SW_SHOWNORMAL);
+        }
+    }
 }
 LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if (msg == taskbarCreated && taskbarCreated) {
@@ -211,7 +192,6 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     case WM_DESTROY:
         RemovePropW(h, stateProp);
-        RemovePropW(h, revisionProp);
         RemovePropW(h, probeProp);
         Shell_NotifyIconW(NIM_DELETE, &tray);
         PostQuitMessage(0);
@@ -249,7 +229,6 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
     if (!window)
         return 2;
     SetPropW(window, stateProp, HANDLE(1));
-    SetPropW(window, revisionProp, HANDLE(1));
     if (preview)
         SetPropW(window, probeProp, HANDLE(1));
     taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");

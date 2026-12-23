@@ -34,7 +34,7 @@ if ($Probe) {
 
 
 if ($Test) {
-    Invoke-Compiler tests\layout.cpp tests\core\grid.cpp /Fe:build\layout-tests.exe windowsapp.lib
+    Invoke-Compiler tests\layout.cpp tests\core\grid.cpp tests\platform\startup.cpp /Fe:build\layout-tests.exe windowsapp.lib advapi32.lib
     & .\build\layout-tests.exe
     if($LASTEXITCODE) { throw 'Tests failed' }
     exit 0

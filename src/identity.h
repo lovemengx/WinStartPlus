@@ -24,6 +24,5 @@ inline constexpr wchar_t controllerClass[] = L"WinStartPlus.Controller.b27e96dc"
 inline constexpr UINT notifyStatus = WM_APP + 27;
 inline constexpr UINT notifyTray = WM_APP + 28;
 inline constexpr wchar_t stateProp[] = L"WinStartPlus.State";
-inline constexpr wchar_t revisionProp[] = L"WinStartPlus.Revision";
 inline constexpr wchar_t probeProp[] = L"WinStartPlus.Preview";
-inline constexpr wchar_t brand[] = L"WinStartPlus v0.5.9";
+inline constexpr wchar_t brand[] = L"WinStartPlus v0.5.10";

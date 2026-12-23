@@ -2,9 +2,15 @@
 
 在 Windows 11 的开始菜单里，把常用软件排成 Windows 10 风格的磁贴。你可以把办公、开发和娱乐软件分开放，自己决定每行放多少个、图标有多大。按 Win 键照常打开菜单，搜索、账户和电源按钮仍由 Windows 提供。
 
-**[下载 WinStartPlus v0.5.9](https://github.com/lovemengx/WinStartPlus/releases/download/v0.5.9/WinStartPlus.exe)** · [查看所有版本和校验值](https://github.com/lovemengx/WinStartPlus/releases)
+**[下载 WinStartPlus v0.5.10](https://github.com/lovemengx/WinStartPlus/releases/download/v0.5.10/WinStartPlus.exe)** · [查看所有版本和校验值](https://github.com/lovemengx/WinStartPlus/releases)
 
-> v0.5.9 是未签名的预览版，适用于 Windows 11 x64 新版开始菜单。已在简体中文 26H2（26300.9974）、100% 缩放环境验证。24H2、25H2、其他显示缩放和多屏环境尚未充分验证。
+> v0.5.10 是未签名的预览版，适用于 Windows 11 x64 新版开始菜单。v0.5.9 已在简体中文 26H2（26300.9974）、100% 缩放环境验证。24H2、25H2、其他显示缩放和多屏环境尚未充分验证。
+
+## v0.5.10 更新
+
+- 托盘菜单仅保留“登录时启动”和“退出”。
+- 登录时如果开始菜单尚未就绪，程序会重试连接并等待固定列表加载。
+- Windows 禁用启动项后，托盘会取消勾选。再次点击“登录时启动”可按提示打开系统设置。
 
 ## v0.5.9 更新
 
@@ -21,8 +27,8 @@
 ## 第一次使用
 
 1. 把下载的 `WinStartPlus.exe` 放到一个长期保留的文件夹。双击运行即可，无需安装或管理员权限。
-2. 等托盘提示“原生增强已启用”，按 Win 键。正常宽度下，底栏中央会显示 **WinStartPlus v0.5.9**。
-3. 右键单击托盘图标，可以暂停增强、恢复默认布局、设置登录时启动或退出。想回到系统界面时，选择退出即可。
+2. 等托盘提示“原生增强已启用”，按 Win 键。正常宽度下，底栏中央会显示 **WinStartPlus v0.5.10**。
+3. 右键单击托盘图标，勾选“登录时启动”即可在下次登录时自动运行。若 Windows 已禁用此项，请按提示在系统设置中启用 WinStartPlus。选择“退出”可恢复系统界面，登录启动设置会保留。
 
 从 StartPlus 升级时，请先关闭旧版的登录启动并退出旧版。想沿用分组，可在首次运行新版前将 `%LOCALAPPDATA%\StartPlus\layout.json` 复制到 `%LOCALAPPDATA%\WinStartPlus\` 目录，保留原文件。需要自动启动时，在新版托盘菜单中重新勾选。
 
@@ -58,7 +64,7 @@ Windows 管理固定应用和文件夹成员。WinStartPlus 读取这些信息�
 
 ```mermaid
 flowchart TD
-    A["托盘程序 · main.cpp"] -->|启动与暂停| B["界面会话 · ui/session"]
+    A["托盘程序 · main.cpp"] -->|启动与退出| B["界面会话 · ui/session"]
     A -->|登录启动| P["系统设置 · platform/startup"]
     W["Windows 开始菜单"] -->|固定列表| S["读取与同步 · ui/pin-snapshot + core/pin-sync"]
     S -->|稳定的应用列表| B

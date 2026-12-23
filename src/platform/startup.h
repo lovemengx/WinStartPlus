@@ -8,17 +8,30 @@ inline std::wstring launchCommand() {
     GetModuleFileNameW(nullptr, exe, 32768);
     return std::wstring(L"\"") + exe + L"\"";
 }
-inline bool enabled() {
+inline constexpr wchar_t approvalPath[] =
+    L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+inline bool disabledByWindows(HKEY root = HKEY_CURRENT_USER) {
+    DWORD data[3]{};
+    DWORD len = sizeof(data);
+    return RegGetValueW(root, approvalPath, L"WinStartPlus", RRF_RT_REG_BINARY, nullptr, data, &len) ==
+               ERROR_SUCCESS &&
+           len >= sizeof(DWORD) && (data[0] == 3 || data[0] == 7);
+}
+inline bool enabled(HKEY root = HKEY_CURRENT_USER) {
     wchar_t buf[32768]{};
     DWORD len = sizeof(buf);
-    return RegGetValueW(HKEY_CURRENT_USER, runPath, L"WinStartPlus", RRF_RT_REG_SZ, nullptr, buf, &len) ==
-               ERROR_SUCCESS &&
-           launchCommand() == buf;
+    return RegGetValueW(root, runPath, L"WinStartPlus", RRF_RT_REG_SZ, nullptr, buf, &len) == ERROR_SUCCESS &&
+           !_wcsicmp(launchCommand().c_str(), buf) && !disabledByWindows(root);
 }
-inline LSTATUS toggle() {
+inline LSTATUS setEnabled(bool enable, HKEY root = HKEY_CURRENT_USER) {
+    if (!enable) {
+        auto rc = RegDeleteKeyValueW(root, runPath, L"WinStartPlus");
+        return rc == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : rc;
+    }
     auto cmd = launchCommand();
-    return enabled() ? RegDeleteKeyValueW(HKEY_CURRENT_USER, runPath, L"WinStartPlus")
-                     : RegSetKeyValueW(HKEY_CURRENT_USER, runPath, L"WinStartPlus", REG_SZ, cmd.c_str(),
-                                       DWORD((cmd.size() + 1) * sizeof(wchar_t)));
+    if (cmd.size() > 260)
+        return ERROR_FILENAME_EXCED_RANGE;
+    return RegSetKeyValueW(root, runPath, L"WinStartPlus", REG_SZ, cmd.c_str(),
+                           DWORD((cmd.size() + 1) * sizeof(wchar_t)));
 }
 } // namespace plusmenu::startup

@@ -113,7 +113,9 @@ void testRepeatedChanges(const wchar_t* file) {
 }
 void testDropTargets();
 void testPinSync();
+void testStartup();
 int main() {
+    testStartup();
     testDropTargets();
     testPinSync();
     FolderTransition transition;

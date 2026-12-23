@@ -16,7 +16,7 @@ class Session : public std::enable_shared_from_this<Session> {
     Layout state;
     std::filesystem::path path;
     std::vector<std::function<void()>> clean;
-    int revision = 1, phase = 0;
+    int phase = 0;
     int warmupTicks = 0;
     bool zonesEnabled = false;
     bool active = false, preview = false, dirty = true;

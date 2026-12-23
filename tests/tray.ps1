@@ -4,16 +4,16 @@ using System;
 using System.Runtime.InteropServices;
 public static class TrayTest {
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h,uint msg,int w,int l);
-    [DllImport("user32.dll")] public static extern uint GetMenuItemID(IntPtr menu,int index);
+    [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll")] public static extern uint GetMenuState(IntPtr menu,uint index,uint flags);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetMenuString(IntPtr menu,uint index,System.Text.StringBuilder text,int size,uint flags);
     [DllImport("user32.dll")] public static extern bool GetMenuItemRect(IntPtr h,IntPtr menu,int index,out Rect rect);
     public struct Rect {public int Left,Top,Right,Bottom;}
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint msg,int w,int l);
-    [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr GetProp(IntPtr h,string key);
 }
 '@
 $controller=[StartWindow]::FindWindow('WinStartPlus.Controller.b27e96dc',[NullString]::Value)
-function Get-TrayMode { [TrayTest]::GetProp($controller,'WinStartPlus.State').ToInt32() }
-function Invoke-TrayToggle([string]$name) {
+function Invoke-TrayItem([int]$index,[bool]$checked) {
     # 发送托盘回调来打开真实菜单，避免依赖任务栏图标是否藏在折叠区。
     [void][TrayTest]::PostMessage($controller,0x801c,1,0x205)
     Wait-UI 400
@@ -24,9 +24,15 @@ function Invoke-TrayToggle([string]$name) {
 
     $menu=[TrayTest]::SendMessage($popup,0x1e1,0,0)
     $rect=[TrayTest+Rect]::new()
-    # 只允许点击 Toggle，检查命令 ID 以免误触恢复布局。
-    Assert-Menu ([TrayTest]::GetMenuItemID($menu,2) -eq 1) "Missing tray command $name"
-    Assert-Menu ([TrayTest]::GetMenuItemRect(0,$menu,2,[ref]$rect)) "Tray command unavailable"
+    Assert-Menu ([TrayTest]::GetMenuItemCount($menu) -eq 2) 'Expected exactly two commands'
+    $names='登录时启动','退出'
+    foreach($i in 0,1){
+        $label=[Text.StringBuilder]::new(64)
+        [void][TrayTest]::GetMenuString($menu,$i,$label,64,0x400)
+        Assert-Menu ($label.ToString() -eq $names[$i]) "Unexpected command $label"
+    }
+    Assert-Menu (([TrayTest]::GetMenuState($menu,0,0x400) -band 8) -eq 8*[int]$checked) 'Wrong startup checkmark'
+    Assert-Menu ([TrayTest]::GetMenuItemRect(0,$menu,$index,[ref]$rect)) 'Tray command unavailable'
     Move-MenuPointer (($rect.Left+$rect.Right)/2) (($rect.Top+$rect.Bottom)/2)
     Wait-UI 150
     Assert-Menu ([StartWindow]::IsWindowVisible($popup)) 'Tray menu closed'
@@ -43,17 +49,27 @@ function Test-Brand([bool]$expected) {
         Assert-Menu (($null -ne $label -and !$label.Current.BoundingRectangle.IsEmpty) -eq $expected) "Expected brand visibility $expected"
     } finally { Close-Menu }
 }
-Assert-Menu ((Get-TrayMode) -eq 1 -and !(Test-StartActive)) 'Start with enhancement active and menu closed'
+$run='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$approval='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+function Get-StartupCommand { (Get-ItemProperty $run -ErrorAction SilentlyContinue).WinStartPlus }
+$exe=(Get-Item "$PSScriptRoot\..\dist\WinStartPlus.exe").FullName
+Assert-Menu ($controller -ne 0 -and !(Test-StartActive)) 'Start with enhancement active and menu closed'
+Assert-Menu ((Get-Process WinStartPlus).Path -eq $exe) 'Run the test build first'
+Assert-Menu ($null -eq (Get-StartupCommand)) 'Turn off login startup before testing'
+$state=(Get-ItemProperty $approval -ErrorAction SilentlyContinue).WinStartPlus
+Assert-Menu (!$state -or $state[0] -notin 3,7) 'Startup disabled in Windows'
 $original=(Get-FileHash $layoutFile).Hash
 Test-Brand $true
 try {
-    Invoke-TrayToggle '暂停'
-    Assert-Menu ((Get-TrayMode) -eq 2) 'Pause failed'
+    Invoke-TrayItem 0 $false
+    Assert-Menu ((Get-StartupCommand) -eq ('"'+$exe+'"')) 'Wrong startup command'
+    Invoke-TrayItem 0 $true
+    Assert-Menu ($null -eq (Get-StartupCommand)) 'Startup still registered'
+    Invoke-TrayItem 1 $false
+    Assert-Menu (![StartWindow]::IsWindowVisible($controller) -and !(Get-Process WinStartPlus -ErrorAction SilentlyContinue)) 'Exit failed'
     Test-Brand $false
 } finally {
-    if((Get-TrayMode) -eq 2){Invoke-TrayToggle '继续'}
+    if((Get-StartupCommand) -eq ('"'+$exe+'"')){Remove-ItemProperty $run WinStartPlus}
 }
-Assert-Menu ((Get-TrayMode) -eq 1) 'Resume failed'
-Test-Brand $true
 Assert-Menu ($original -eq (Get-FileHash $layoutFile).Hash) 'Layout changed'
-Write-Host 'PASS tray pause and resume'
+Write-Host 'PASS tray login startup and exit'

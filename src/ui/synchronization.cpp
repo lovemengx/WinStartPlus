@@ -9,21 +9,8 @@ void Session::update() {
         !transition.fromFolder && !revealAt && !resizeGuard.until && !state.previewTile &&
         !state.previewScale)
         timer.Interval(std::chrono::milliseconds(150));
-    auto mode = INT_PTR(GetPropW(controller, stateProp));
-    if (!mode) {
+    if (!GetPropW(controller, stateProp)) {
         end();
-        return;
-    }
-    auto rev = int(INT_PTR(GetPropW(controller, revisionProp)));
-    if (rev != revision) {
-        revision = rev;
-        teardown();
-        state = Layout();
-        saveState();
-    }
-    if (mode == 2) {
-        if (active)
-            teardown();
         return;
     }
     if (!active)
