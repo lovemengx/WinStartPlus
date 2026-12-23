@@ -1,8 +1,47 @@
 #include "../../src/core/grid.h"
+#include "../../src/core/app-menu.h"
 #include "../../src/core/pin-sync.h"
 #include <cassert>
 
 using namespace plusmenu;
+void testAppMenu() {
+    using namespace appmenu;
+    Selection selected;
+    int index = 0;
+    for (auto text : {L"移到前面", L"从“开始”屏幕取消固定", L"卸载", L"固定到任务栏", L"打开文件位置",
+                      L"应用设置", L"以管理员身份运行", L"卸载", L"新建窗口"})
+        selected.add(identify(text).action, index++);
+    assert((selected.rows() == std::vector<int>{6, 4, -1, 3, 1, -1, 2}));
+    assert(identify(L"打开文件位置").label == L"打开文件所在位置");
+    assert(identify(L"固定到任务栏").label == L"将其固定到任务栏");
+    assert(identify(L"卸载").label == L"卸载软件");
+    assert(identify(L"从任务栏取消固定").action == Taskbar);
+    assert(identify(L"Unpin from taskbar").label == L"Unpin from taskbar");
+    assert(identify(L"Unpin from Start").action == Start);
+    for (unsigned mask = 0; mask < 32; ++mask) {
+        Selection available;
+        for (int i = Count - 1; i >= 0; --i)
+            if (mask & (1u << i))
+                available.add(Action(i), i);
+        auto rows = available.rows();
+        int previous = -1;
+        bool separator = false;
+        unsigned seen = 0;
+        for (auto row : rows) {
+            if (row < 0) {
+                assert(previous >= 0 && !separator);
+                separator = true;
+                continue;
+            }
+            assert(row > previous);
+            assert(separator == (previous >= 0 && row / 2 != previous / 2));
+            seen |= 1u << row;
+            previous = row;
+            separator = false;
+        }
+        assert(!separator && seen == mask);
+    }
+}
 void testDropTargets() {
     // 实测回归：第 25 个系统应用被移到了第二组第一列，不能落在第 23 个应用上。
     NativeDropGrid native(11, 1920);

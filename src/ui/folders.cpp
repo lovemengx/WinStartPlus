@@ -1,4 +1,5 @@
 #include "session.h"
+#include "../core/app-menu.h"
 
 namespace plusmenu::ui {
 
@@ -10,8 +11,36 @@ void Session::unwatchFolders() {
     folderGrids.clear();
 }
 
+// 复用 Windows 提供的原始菜单项，保留图标、命令绑定和系统确认流程。
+static bool appCommands(const Windows::Foundation::Collections::IVector<MenuFlyoutItemBase>& source) {
+    appmenu::Selection selection;
+    for (unsigned i = 0; i < source.Size(); ++i) {
+        auto item = source.GetAt(i).try_as<MenuFlyoutItem>();
+        if (item && item.IsEnabled() && item.Visibility() == Visibility::Visible)
+            selection.add(appmenu::identify(item.Text()).action, int(i));
+    }
+    auto rows = selection.rows();
+    if (rows.empty())
+        return false;
+    std::vector<MenuFlyoutItemBase> items;
+    for (auto i : rows) {
+        if (i < 0) {
+            items.emplace_back(MenuFlyoutSeparator());
+            continue;
+        }
+        auto item = source.GetAt(i).as<MenuFlyoutItem>();
+        auto text = item.Text();
+        auto command = appmenu::identify(text);
+        if (command.label != std::wstring_view(text))
+            item.Text(hstring(command.label));
+        items.emplace_back(item);
+    }
+    source.ReplaceAll(items);
+    return true;
+}
+
 void Session::menuCommands() {
-    if (context.empty())
+    if (context.empty() && !activeFolder)
         return;
     for (auto const& popup : VisualTreeHelper::GetOpenPopupsForXamlRoot(list.XamlRoot())) {
         auto presenter = popup.Child().try_as<MenuFlyoutPresenter>();
@@ -21,6 +50,13 @@ void Session::menuCommands() {
             presenter.ItemsSource().try_as<Windows::Foundation::Collections::IVector<MenuFlyoutItemBase>>();
         if (!source)
             continue;
+        if (activeFolder || !Layout::isFolder(context)) {
+            if (appCommands(source)) {
+                lastPopup = make_weak(presenter);
+                context.clear();
+            }
+            continue;
+        }
         auto key = context;
         for (size_t group = 0; group < state.groups.size(); ++group) {
             auto& items = state.groups[group].items;

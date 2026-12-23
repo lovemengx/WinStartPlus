@@ -86,6 +86,11 @@ void Session::update() {
                 resize(goal);
         }
     }
+    if (showing)
+        try {
+            menuCommands();
+        } catch (...) {
+        }
     // 已有稳定画面时，开场动画先复用原控件，稍后再遍历原生列表。
     if (warmupTicks && !dirty && !transition.released && !resizeGuard.until && !ids.empty() &&
         list.Items().Size() == ids.size() && columns == state.columnsForList(int(menuWidth())) &&
@@ -93,11 +98,6 @@ void Session::update() {
         return;
     if (!synchronizePins())
         return;
-    if (showing)
-        try {
-            menuCommands();
-        } catch (...) {
-        }
     checkFolder();
     if (dirty || columns != state.columnsForList(int(menuWidth())) || tileTheme != main.ActualTheme())
         layout();

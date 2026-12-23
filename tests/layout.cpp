@@ -113,9 +113,11 @@ void testRepeatedChanges(const wchar_t* file) {
 }
 void testDropTargets();
 void testPinSync();
+void testAppMenu();
 void testUpdates();
 void testStartup();
 int main() {
+    testAppMenu();
     testStartup();
     testDropTargets();
     testPinSync();
@@ -329,5 +331,5 @@ int main() {
     assert(old.showLabels && old.tile() == 120 && old.iconSize() == 48);
     assert(old.groups.size() == 2 && old.groups.front().title == L"Legacy" &&
            old.groups.back().items[0] == L"2");
-    puts("Updates, startup, grid, drop, resize, pin sync, migration, persistence and 100 model round trips passed");
+    puts("App menu, updates, startup, grid, drop, resize, pin sync, migration, persistence and 100 model round trips passed");
 }

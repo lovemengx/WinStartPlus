@@ -114,7 +114,12 @@ void Session::installDrag() {
         for (auto& [key, p] : s.slots) {
             if (pos.X < p.X || pos.Y < p.Y || pos.X >= p.X + s.state.pitch() || pos.Y >= p.Y + s.state.row())
                 continue;
-            s.context = key;
+            if (point.Properties().IsRightButtonPressed()) {
+                s.context = key;
+                s.lastPopup = {};
+                s.warmupTicks = 8;
+                s.timer.Interval(std::chrono::milliseconds(16));
+            }
             if (point.Properties().IsLeftButtonPressed()) {
                 s.pressed = key;
                 s.mergeTarget.clear();
