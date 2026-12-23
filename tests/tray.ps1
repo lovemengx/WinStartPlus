@@ -20,7 +20,7 @@ function Invoke-TrayItem([int]$index,[bool]$checked) {
     $popup=[StartWindow]::FindWindow('#32768',[NullString]::Value)
     [uint32]$pidMenu=0
     [void][StartWindow]::GetWindowThreadProcessId($popup,[ref]$pidMenu)
-    Assert-Menu ($pidMenu -eq (Get-Process WinStartPlus).Id) 'Tray popup unavailable'
+    Assert-Menu ($pidMenu -eq (Get-MenuProcess).Id) 'Tray popup unavailable'
 
     $menu=[TrayTest]::SendMessage($popup,0x1e1,0,0)
     $rect=[TrayTest+Rect]::new()
@@ -54,22 +54,28 @@ $approval='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupAppro
 function Get-StartupCommand { (Get-ItemProperty $run -ErrorAction SilentlyContinue).WinStartPlus }
 $exe=(Get-Item "$PSScriptRoot\..\dist\WinStartPlus.exe").FullName
 Assert-Menu ($controller -ne 0 -and !(Test-StartActive)) 'Start with enhancement active and menu closed'
-Assert-Menu ((Get-Process WinStartPlus).Path -eq $exe) 'Run the test build first'
-Assert-Menu ($null -eq (Get-StartupCommand)) 'Turn off login startup before testing'
+Assert-Menu ((Get-MenuProcess).Path -eq $exe) 'Run the test build first'
+$initial=Get-StartupCommand
+$command='"'+$exe+'"'
+Assert-Menu ($null -eq $initial -or $initial -ceq $command) 'Unexpected startup command'
+$enabled=$null -ne $initial
 $state=(Get-ItemProperty $approval -ErrorAction SilentlyContinue).WinStartPlus
 Assert-Menu (!$state -or $state[0] -notin 3,7) 'Startup disabled in Windows'
 $original=(Get-FileHash $layoutFile).Hash
 Test-Brand $true
 try {
-    Invoke-TrayItem 0 $false
-    Assert-Menu ((Get-StartupCommand) -eq ('"'+$exe+'"')) 'Wrong startup command'
-    Invoke-TrayItem 0 $true
-    Assert-Menu ($null -eq (Get-StartupCommand)) 'Startup still registered'
-    Invoke-TrayItem 1 $false
-    Assert-Menu (![StartWindow]::IsWindowVisible($controller) -and !(Get-Process WinStartPlus -ErrorAction SilentlyContinue)) 'Exit failed'
+    foreach($checked in $enabled,(!$enabled)){
+        Invoke-TrayItem 0 $checked
+        if($checked){Assert-Menu ($null -eq (Get-StartupCommand)) 'Startup still registered'}
+        else{Assert-Menu ((Get-StartupCommand) -ceq $command) 'Wrong startup command'}
+    }
+    Invoke-TrayItem 1 $enabled
+    Assert-Menu (![StartWindow]::IsWindowVisible($controller) -and !(Get-MenuProcess)) 'Exit failed'
     Test-Brand $false
 } finally {
-    if((Get-StartupCommand) -eq ('"'+$exe+'"')){Remove-ItemProperty $run WinStartPlus}
+    $current=Get-StartupCommand
+    if(!$enabled -and $current -ceq $command){Remove-ItemProperty $run WinStartPlus}
+    if($enabled -and $null -eq $current){New-ItemProperty $run WinStartPlus -PropertyType String -Value $initial | Out-Null}
 }
 Assert-Menu ($original -eq (Get-FileHash $layoutFile).Hash) 'Layout changed'
 Write-Host 'PASS tray login startup and exit'

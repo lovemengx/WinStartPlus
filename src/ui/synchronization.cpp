@@ -74,10 +74,12 @@ void Session::update() {
         return;
     } else if (!resizingSurface)
         toggleZones(false);
-    // 首帧恢复尺寸。动画期间的临时平移不应触发整张网格的重建。
+    // 打开后校正显示器或系统布局变化，忽略开场动画的临时平移。
     if (showing && !side) {
         if (preview && !state.screens.contains(device)) {
-            resize({b.left, b.top, 861, 820});
+            auto demo = fitPanel({b.left, b.top, 861, 820}, screen, state.tile());
+            state.screens[device] = demo;
+            resize(demo);
         } else if (auto it = state.screens.find(device); it != state.screens.end()) {
             auto goal = fitPanel(it->second, screen, state.tile());
             compactChrome(goal.width);

@@ -14,6 +14,10 @@ public static class MenuMouse {
 '@
 $display=[Windows.Forms.Screen]::PrimaryScreen.Bounds
 $layoutFile=Join-Path $env:LOCALAPPDATA 'WinStartPlus\layout.json'
+$menuSession=(Get-Process -Id $PID).SessionId
+function Get-MenuProcess {
+    Get-Process -Name WinStartPlus -ErrorAction SilentlyContinue | Where-Object SessionId -eq $menuSession
+}
 function Read-MenuLayout {Get-Content -LiteralPath $layoutFile -Raw |ConvertFrom-Json}
 function Wait-UI([int]$ms=350){Start-Sleep -Milliseconds $ms}
 function Assert-Menu([bool]$ok,[string]$reason){if(!$ok){throw $reason}}

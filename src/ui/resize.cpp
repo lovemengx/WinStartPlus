@@ -62,7 +62,6 @@ void Session::resize(Bounds b) {
     // The native frame reserves a 12-DIP shadow on every side. Let the shadow,
     // not the content, extend beyond the work area at the top and right edges.
     dimensions.put(frame, FE::MarginProperty(), box_value(Thickness{b.left - 12., -12., -12., bottom - 12.}));
-    state.screens[device] = b;
     dirty = true;
 }
 // Reflow only the presentation layer while Windows recycles the grid.
@@ -123,6 +122,7 @@ void Session::dragEdge() {
         resizingSurface = bool(dragSurface);
     }
     resize(b);
+    state.screens[device] = b;
     resizeTiles(b.width);
     resizeChanged = true;
 }

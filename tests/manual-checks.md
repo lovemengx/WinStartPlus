@@ -8,9 +8,9 @@
 
 | 命令 | 检查内容 |
 | --- | --- |
-| `.\tests\tray.ps1` | 先关闭登录启动，确保系统未禁用启动项。验证菜单只有两项，切换登录启动并核对勾选状态和命令，退出后检查版本标识消失、布局不变。 |
+| `.\tests\tray.ps1` | 确保系统未禁用启动项。登录启动可以关闭或指向当前测试程序，测试后保留原设置。验证菜单只有两项，切换登录启动并核对勾选状态和命令，退出后检查版本标识消失、布局不变。 |
 | `.\tests\performance.ps1 -Cycles 12` | 预热一次。记录从发送 Ctrl+Esc 到磁贴区域首次变化和连续三次接近稳定画面时的第一帧耗时。 |
-| `.\tests\system.ps1 -Scenario All -Repeats 2` | 使用 15–40 枚普通磁贴，不能已有文件夹。覆盖四边四角、首次建组、连续缩放、分组操作和两条滑块。可单独指定 Stress、Edges、FirstGroup、Resize、Groups 或 Appearance。 |
+| `.\tests\system.ps1 -Scenario All -Repeats 2` | 使用 15–40 枚普通磁贴，不能已有文件夹。检查进程重启后首次弹出动画的宽高，覆盖四边四角、首次建组、连续缩放、分组操作和两条滑块。可单独指定 Stress、Edges、FirstGroup、Resize、Groups 或 Appearance。 |
 | `.\tests\system.ps1 -Scenario Stress -Repeats 5` | 按住鼠标连续五次往返缩放，再来回扫过多枚磁贴，松手后检查窗口、固定项和分组顺序。 |
 | `.\tests\system.ps1 -Scenario Folders -AllowPinChanges` | 仅限专用测试账户。需要恰好 27 枚普通应用且无文件夹。真实创建文件夹、快速加入、逐个移出并核对固定顺序。 |
 

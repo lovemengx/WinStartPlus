@@ -2,9 +2,15 @@
 
 在 Windows 11 的开始菜单里，把常用软件排成 Windows 10 风格的磁贴。你可以把办公、开发和娱乐软件分开放，自己决定每行放多少个、图标有多大。按 Win 键照常打开菜单，搜索、账户和电源按钮仍由 Windows 提供。
 
-**[下载 WinStartPlus v0.5.11](https://github.com/lovemengx/WinStartPlus/releases/download/v0.5.11/WinStartPlus.exe)** · [查看所有版本和校验值](https://github.com/lovemengx/WinStartPlus/releases)
+**[下载 WinStartPlus v0.5.12](https://github.com/lovemengx/WinStartPlus/releases/download/v0.5.12/WinStartPlus.exe)** · [查看所有版本和校验值](https://github.com/lovemengx/WinStartPlus/releases)
 
-> v0.5.11 是未签名的预览版，适用于 Windows 11 x64 新版开始菜单。v0.5.9 已在简体中文 26H2（26300.9974）、100% 缩放环境验证。24H2、25H2、其他显示缩放和多屏环境尚未充分验证。
+> v0.5.12 是未签名的预览版，适用于 Windows 11 x64 新版开始菜单。v0.5.9 已在简体中文 26H2（26300.9974）、100% 缩放环境验证。24H2、25H2、其他显示缩放和多屏环境尚未充分验证。
+
+## v0.5.12 更新
+
+- 修复重启 WinStartPlus 后首次打开开始菜单时短暂显示默认宽高、底栏被裁切的问题。现在会在弹出动画开始前应用当前显示器保存的尺寸。
+- 精简应用图标右键菜单。按顺序显示管理员运行和打开文件位置、任务栏和开始菜单固定操作、卸载软件，组间以分隔线区分。
+- 只显示 Windows 提供的可用命令。已固定到任务栏的应用显示“从任务栏取消固定”。
 
 ## v0.5.11 更新 · 软件升级
 

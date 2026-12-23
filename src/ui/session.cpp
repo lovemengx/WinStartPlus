@@ -185,6 +185,13 @@ void Session::setup() {
         if (auto grid = all.try_as<GridView>())
             if (auto items = grid.ItemsPanelRoot())
                 general.hide(items);
+    // 等到菜单可见再改尺寸会让系统先按默认宽高播放整段弹出动画。
+    // 在首次测量磁贴前，用当前显示器的保存值完成一次隐藏布局。
+    if (auto saved = state.screens.find(device);
+        saved != state.screens.end() && screen.width > 0 && screen.height > 0) {
+        resize(saved->second);
+        frame.UpdateLayout();
+    }
     report(S_OK);
 }
 

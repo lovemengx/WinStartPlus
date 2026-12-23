@@ -9,7 +9,7 @@ $mouse=[Windows.Forms.Cursor]::Position
 $area=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 Assert-Menu ($area.Width -ge 850 -and $area.Height -ge 1032) 'Use a primary display with at least 850x1032 available'
 Assert-Menu (!(Test-StartActive)) 'Close Start before testing'
-Assert-Menu ((Get-Process WinStartPlus).Path -eq $app) 'Run the project build first'
+Assert-Menu ((Get-MenuProcess).Path -eq $app) 'Run the project build first'
 $original=Read-MenuLayout
 $items=@($original.groups.items)
 Assert-Menu ($items.Count -ge 15 -and $items.Count -le 40 -and !$original.folderOrder.Count -and $original.monitors.Count -eq 1) 'Use a single test monitor and 15-40 pins without folders'
@@ -18,11 +18,36 @@ Write-Host "Test data: $backup"
 function Stop-TestApp {
     & $app --exit
     Wait-UI 1250
-    Assert-Menu (!(Get-Process WinStartPlus -ErrorAction SilentlyContinue)) 'Exit failed'
+    Assert-Menu (!(Get-MenuProcess)) 'Exit failed'
 }
 function Start-TestApp {
     Start-Process $app -WindowStyle Hidden
     Wait-UI 1800
+}
+# 检查开场动画中的尺寸，避免只在动画结束后检查而漏掉首帧跳变。
+function Open-Fixture {
+    $search=Find-StartElement 'SearchBoxToggleButton'
+    $power=Find-StartElement 'PowerButton'
+    $watch=[Diagnostics.Stopwatch]::StartNew()
+    Send-MenuKey '^{ESC}'
+    $samples=0
+    while($watch.ElapsedMilliseconds -lt 900){
+        $top=$search.Current.BoundingRectangle
+        if(!$top.IsEmpty){
+            $samples++
+            $width=$top.Width+66
+            Assert-Menu ($width -eq 721) "Opening width $width at $($watch.ElapsedMilliseconds) ms"
+            $bottom=$power.Current.BoundingRectangle
+            # 动画期间底栏可能被工作区裁切，两个控件也可能采到不同帧。
+            if($bottom.Height -eq 40 -and $top.Top -eq $search.Current.BoundingRectangle.Top){
+                $height=$bottom.Bottom-$top.Top+30
+                Assert-Menu ([math]::Abs($height-990) -le 1) "Opening height $height at $($watch.ElapsedMilliseconds) ms"
+            }
+        }
+        Wait-UI 5
+    }
+    Assert-Menu ($samples -gt 0) 'No opening geometry samples'
+    Confirm-MenuActive
 }
 function Reset-Fixture {
     Close-Menu
@@ -42,7 +67,7 @@ function Reset-Fixture {
     )
     $fixture|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $layoutFile -Encoding utf8NoBOM
     Start-TestApp
-    Open-Menu
+    Open-Fixture
     $box=Get-PanelBox
     Assert-Menu ($box.X -eq 12 -and $box.Y -eq 30 -and $box.Width -eq 721 -and $box.Height -eq 990) "Unexpected geometry: $box"
     Assert-Menu (((Read-MenuLayout).groups.items -join '|') -ceq ($items -join '|')) 'Pins changed on startup'
