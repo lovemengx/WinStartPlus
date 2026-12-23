@@ -1,5 +1,7 @@
 #include "platform/startup.h"
 #include "identity.h"
+#include "update/controller.h"
+#include "update/installer.h"
 #include <xamlom.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -171,7 +173,14 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     }
     switch (msg) {
     case WM_TIMER:
-        attach();
+        if (w == 1)
+            attach();
+        else
+            plusmenu::update::timer(h, w);
+        return 0;
+    case notifyUpdate:
+        if (host && DWORD(w) == host)
+            plusmenu::update::prompt(h);
         return 0;
     case notifyTray:
         if (l == WM_RBUTTONUP || l == WM_LBUTTONUP)
@@ -191,6 +200,7 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         }
         return 0;
     case WM_DESTROY:
+        RemovePropW(h, updateProp);
         RemovePropW(h, stateProp);
         RemovePropW(h, probeProp);
         Shell_NotifyIconW(NIM_DELETE, &tray);
@@ -228,13 +238,24 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
         CreateWindowW(controllerClass, L"WinStartPlus", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, app, nullptr);
     if (!window)
         return 2;
-    SetPropW(window, stateProp, HANDLE(1));
+    plusmenu::update::cleanupPrevious(args);
     if (preview)
         SetPropW(window, probeProp, HANDLE(1));
     taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     addIcon();
     SetTimer(window, 1, 2000, nullptr);
+    if (!preview)
+        plusmenu::update::start(window);
+    SetPropW(window, stateProp, HANDLE(1));
     attach();
+    if (std::wstring_view(args).starts_with(L"--updated ")) {
+        tray.uFlags = NIF_INFO;
+        tray.dwInfoFlags = NIIF_INFO;
+        wcscpy_s(tray.szInfoTitle, L"WinStartPlus");
+        auto message = std::wstring(tr(L"升级成功，当前版本为 ", L"Successfully updated to ")) + brand;
+        wcsncpy_s(tray.szInfo, message.c_str(), _TRUNCATE);
+        Shell_NotifyIconW(NIM_MODIFY, &tray);
+    }
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
@@ -242,6 +263,8 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
     }
     CoUninitialize();
     CloseHandle(instance);
+    if (plusmenu::update::restarting())
+        plusmenu::update::restart();
     return 0;
 } catch (...) {
     MessageBoxW(nullptr,

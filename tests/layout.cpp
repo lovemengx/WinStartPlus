@@ -113,6 +113,7 @@ void testRepeatedChanges(const wchar_t* file) {
 }
 void testDropTargets();
 void testPinSync();
+void testUpdates();
 void testStartup();
 int main() {
     testStartup();
@@ -169,6 +170,7 @@ int main() {
     l.tileSize = 96;
     assert(l.scale == 32 && l.columns(30) == 1);
     winrt::init_apartment();
+    testUpdates();
     l.screens[L"screen"] = {11, 12, 614, 532};
     l.groups.front().collapsed = true;
     const auto file = L"build/layout-test.json";
@@ -327,5 +329,5 @@ int main() {
     assert(old.showLabels && old.tile() == 120 && old.iconSize() == 48);
     assert(old.groups.size() == 2 && old.groups.front().title == L"Legacy" &&
            old.groups.back().items[0] == L"2");
-    puts("Grid, drop, resize, pin sync, migration, persistence and 100 model round trips passed");
+    puts("Updates, startup, grid, drop, resize, pin sync, migration, persistence and 100 model round trips passed");
 }

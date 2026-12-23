@@ -36,7 +36,6 @@ void Session::compactChrome(int width) {
     compact.restore();
     if (!narrow)
         return;
-    compact.hide(branding);
     compact.hide(find(footer, L"UserTileNameText"));
     compact.put(footer, FE::MarginProperty(), box_value(Thickness{5, 0, 5, 0}));
     if (auto user = find(footer, L"UserTileButton"))

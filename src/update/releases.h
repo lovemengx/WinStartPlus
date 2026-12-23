@@ -1,0 +1,23 @@
+#pragma once
+#include <array>
+#include <functional>
+#include <map>
+#include <string>
+#include <string_view>
+#include <optional>
+
+namespace plusmenu::update {
+using Version = std::array<unsigned, 3>;
+struct Release {
+    std::wstring name, notes, tag, digest;
+    size_t size = 0;
+    bool installable() const;
+};
+using Releases = std::map<Version, Release, std::greater<>>;
+std::optional<Version> parseVersion(std::wstring_view text);
+size_t parsePage(std::string_view json, Version current, Releases& releases);
+Releases check(Version current);
+using Progress = std::function<void(int)>;
+std::string download(const Release& release, const Progress& progress);
+std::wstring sha256(std::string_view data);
+} // namespace plusmenu::update

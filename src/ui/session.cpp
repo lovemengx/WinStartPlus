@@ -86,6 +86,11 @@ void Session::teardown() noexcept {
     try {
         removeChild(footer, branding);
         branding = nullptr;
+        versionLabel = updateLink = updatePercent = nullptr;
+        versionMark = nullptr;
+        updateBar = nullptr;
+        footerState = 0;
+        footerSpace = -1;
         removeChild(panel, overlay);
         editors.clear();
         for (auto& edge : edges)

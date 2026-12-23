@@ -17,6 +17,7 @@ void Session::update() {
         setup();
     if (!list.IsLoaded() || !list.XamlRoot())
         return;
+    refreshVersion();
     general.hide(headers);
     general.hide(morePins);
     if (side)

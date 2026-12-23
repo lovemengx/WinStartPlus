@@ -14,7 +14,7 @@ Keep contributor instructions in `AGENTS.md` and add setup and usage instruction
 
 Use PowerShell 7 and Visual Studio 2022 or later with the x64 C++ desktop workload, MSVC and Windows SDK 10.0.26100.0. Set VSINSTALLDIR if discovery fails. Run from the repository root.
 
-- `.\build.ps1 -Test` runs layout, persistence and isolated login startup tests.
+- `.\build.ps1 -Test` runs layout, persistence, isolated login startup and offline update tests.
 - `.\build.ps1` builds the bundled `dist\WinStartPlus.exe`.
 - `.\dist\WinStartPlus.exe --preview` activates in-memory demo groups on the current desktop. Use a test account for UI tests.
 - `.\tests\window.ps1 -Show -Capture` opens Start, captures the visible menu to `build\start.png` and dismisses it. The script expects a Chinese desktop with a primary display at 100% scaling.
@@ -43,7 +43,7 @@ Use spaces for indentation in Markdown and align continuation lines with the lis
 
 ## Testing Guidelines
 
-Use C++ assertions for model tests. Include a regression test with each bug fix when practical. Record the steps and expected results for manual verification. Do not commit user screenshots, app identifiers, exported layouts or local diagnostics.
+Keep the version in `src/version.h`. Test update installation in a separate writable directory under `build/`. Use C++ assertions for model tests. Include a regression test with each bug fix when practical. Record the steps and expected results for manual verification. Do not commit user screenshots, app identifiers, exported layouts or local diagnostics.
 
 ## Commits and Pull Requests
 

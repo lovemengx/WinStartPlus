@@ -27,6 +27,12 @@ class Session : public std::enable_shared_from_this<Session> {
     FE pinned{nullptr}, enforcer{nullptr}, morePins{nullptr};
     Grid footer{nullptr}, animation{nullptr};
     StackPanel branding{nullptr};
+    FE versionMark{nullptr};
+    TextBlock versionLabel{nullptr}, updateLink{nullptr}, updatePercent{nullptr};
+    ProgressBar updateBar{nullptr};
+    UINT_PTR footerState = 0;
+    int footerSpace = -1;
+    void refreshVersion();
     Changes dimensions, cells, general, folder, compact;
     Flyout options{nullptr};
     TextBlock iconReadout{nullptr}, tileReadout{nullptr};
