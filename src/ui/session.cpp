@@ -73,6 +73,7 @@ void Session::teardown() noexcept {
         containers.clear();
         pinSync.clear();
         folderModels.clear();
+        finishGroup(false);
         closeEditor();
         rows.clear();
         indicator = nullptr;

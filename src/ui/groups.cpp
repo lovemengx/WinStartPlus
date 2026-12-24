@@ -119,9 +119,8 @@ void Session::indicate(int y, int h) {
     }
     const bool group = dragGroup >= 0;
     auto line = indicator.Children().GetAt(indicator.Children().Size() - 1).as<Border>();
-    line.HorizontalAlignment(group ? HorizontalAlignment::Left : HorizontalAlignment::Stretch);
-    line.Width(group ? 3. : std::numeric_limits<double>::quiet_NaN());
-    line.Height(group ? 16. : 2.);
+    line.VerticalAlignment(group ? VerticalAlignment::Top : VerticalAlignment::Center);
+    line.Height(group ? 3. : 2.);
     indicator.Width(std::max(1., menuWidth() - 4));
     indicator.Height(h);
     Canvas::SetLeft(indicator, 0);
@@ -129,19 +128,52 @@ void Session::indicate(int y, int h) {
     indicator.Visibility(Visibility::Visible);
 }
 
-void Session::previewGroup(int y) {
-    if (dragGroup < 0)
+int Session::groupTarget(const PointerRoutedEventArgs& e) {
+    auto p = e.GetCurrentPoint(overlay).Position();
+    auto local = e.GetCurrentPoint(main).Position();
+    if (local.Y < 0 || local.Y >= main.ActualHeight() - footer.ActualHeight() || local.X < 0 ||
+        local.X >= main.ActualWidth())
+        return -1;
+    return plan.groupDropGap(dragGroup, p.X, p.Y, menuWidth());
+}
+
+void Session::previewGroup(const PointerRoutedEventArgs& e) {
+    auto p = e.GetCurrentPoint(overlay).Position();
+    if (!groupBadge) {
+        if (std::hypot(p.X - groupPress.X, p.Y - groupPress.Y) < 5)
+            return;
+        const auto& group = state.groups[dragGroup];
+        TextBlock label;
+        auto title = group.title.empty() ? tr(L"未命名组", L"Unnamed group") : group.title;
+        label.Text(title + L"  ·  " + std::to_wstring(group.items.size()));
+        label.FontSize(13);
+        label.TextTrimming(TextTrimming::CharacterEllipsis);
+        label.Foreground(SolidColorBrush(Windows::UI::Colors::White()));
+        groupBadge = Border();
+        groupBadge.Child(label);
+        groupBadge.IsHitTestVisible(false);
+        groupBadge.CornerRadius({6, 6, 6, 6});
+        groupBadge.Padding({10, 5, 10, 5});
+        groupBadge.MaxWidth(std::min(220., menuWidth()));
+        groupBadge.Background(SolidColorBrush(Windows::UI::Colors::Black()));
+        overlay.Children().Append(groupBadge);
+    }
+    const int gap = groupTarget(e);
+    groupBadge.Opacity(gap < 0 ? .56 : .9);
+    double width = groupBadge.ActualWidth();
+    if (!width)
+        width = groupBadge.MaxWidth();
+    Canvas::SetLeft(groupBadge, std::clamp(p.X - width - 12., 0., std::max(0., menuWidth() - width)));
+    Canvas::SetTop(groupBadge, std::max(0., p.Y - 38.));
+    projectGroup(gap);
+}
+
+void Session::projectGroup(int gap) {
+    if (groupGap == gap)
         return;
-    auto from = size_t(dragGroup);
-    size_t gap = Layout::groupGapAt(plan.starts, y);
     groupGap = gap;
-    int h = plan.starts[from + 1] - plan.starts[from];
-    int target = plan.starts[gap] - (gap > from ? h : 0);
-    for (size_t i = 0; i + 1 < plan.starts.size(); ++i) {
-        int delta = i == from              ? target - plan.starts[i]
-                    : i >= gap && i < from ? h
-                    : i > from && i < gap  ? -h
-                                           : 0;
+    for (int i = 0; i < int(state.groupCount()); ++i) {
+        int delta = plan.groupShift(i, dragGroup, gap);
         Canvas::SetTop(rows[i], plan.starts[i] + delta);
         for (auto& key : state.groups[i].items) {
             auto off = offsets.find(key);
@@ -149,18 +181,30 @@ void Session::previewGroup(int y) {
                 off->second.Y(offsetBase.at(key) + delta);
         }
     }
-    indicate(target, 32);
+    int top = plan.starts[dragGroup];
+    int target = top + plan.groupShift(dragGroup, dragGroup, gap);
+    indicate(gap < 0 ? -1 : target, plan.starts[dragGroup + 1] - top);
 }
 
 void Session::finishGroup(bool accept) {
     if (dragGroup < 0)
         return;
-    int source = std::exchange(dragGroup, -1);
+    const int source = dragGroup;
+    const int gap = groupGap;
+    if (!accept)
+        projectGroup(-1);
+    dragGroup = groupGap = -1;
     indicate(-1, 0);
+    if (groupBadge) {
+        removeChild(overlay, groupBadge);
+        groupBadge = nullptr;
+    }
     offsetBase.clear();
-    dirty = true;
-    if (accept) {
-        state.reorderAtGap(source, groupGap);
+    auto grip = std::exchange(groupGrip, Border{nullptr});
+    if (grip)
+        grip.ReleasePointerCaptures();
+    if (accept && gap >= 0) {
+        state.reorderAtGap(source, gap);
         saveState();
     }
 }
@@ -260,11 +304,10 @@ void Session::heading(size_t index, int y) {
             else if (empty && s.editIndex != int(index))
                 b.Opacity(.74);
         };
-        auto hide = [erase, grip, b, empty](Session& s, auto, auto) {
+        auto hide = [erase, grip, b, empty](Session&, auto, auto) {
             erase.Opacity(0);
             erase.IsHitTestVisible(false);
-            if (s.dragGroup < 0)
-                grip.Opacity(0);
+            grip.Opacity(0);
             b.Opacity(empty ? 0. : 1.);
         };
         row.PointerEntered(handler(show));
@@ -272,35 +315,41 @@ void Session::heading(size_t index, int y) {
         row.GotFocus(handler(show));
         row.LostFocus(handler(hide));
         grip.PointerPressed(handler([index](Session& s, const Inspectable& sender, PointerRoutedEventArgs e) {
-            if (!e.GetCurrentPoint(nullptr).Properties().IsLeftButtonPressed())
+            if (s.dragGroup >= 0 || s.dirty || !s.drag.empty() || index >= s.state.groupCount() ||
+                !e.GetCurrentPoint(nullptr).Properties().IsLeftButtonPressed())
                 return;
-            if (!sender.as<Border>().CapturePointer(e.Pointer()))
+            auto handle = sender.as<Border>();
+            if (!handle.CapturePointer(e.Pointer()))
                 return;
             s.dragGroup = int(index);
-            s.groupGap = index;
+            s.groupGrip = handle;
+            s.groupPointer = e.Pointer().PointerId();
+            s.groupPress = e.GetCurrentPoint(s.overlay).Position();
             s.offsetBase.clear();
             for (auto& [key, delta] : s.offsets)
                 s.offsetBase[key] = delta.Y();
             e.Handled(true);
         }));
         grip.PointerMoved(handler([](Session& s, auto, PointerRoutedEventArgs e) {
-            if (s.dragGroup < 0)
+            if (s.dragGroup < 0 || e.Pointer().PointerId() != s.groupPointer)
                 return;
-            s.previewGroup(int(e.GetCurrentPoint(s.overlay).Position().Y));
+            s.previewGroup(e);
             e.Handled(true);
         }));
-        grip.PointerReleased(handler([](Session& s, const Inspectable& sender, PointerRoutedEventArgs e) {
-            if (s.dragGroup < 0)
+        grip.PointerReleased(handler([](Session& s, auto, PointerRoutedEventArgs e) {
+            if (s.dragGroup < 0 || e.Pointer().PointerId() != s.groupPointer)
                 return;
-            auto p = e.GetCurrentPoint(s.overlay).Position();
-            auto windowPoint = e.GetCurrentPoint(s.main).Position();
-            s.previewGroup(int(p.Y));
-            s.finishGroup(windowPoint.X >= 0 && windowPoint.X < s.main.ActualWidth() && windowPoint.Y >= 0 &&
-                          windowPoint.Y < s.main.ActualHeight());
-            sender.as<Border>().ReleasePointerCaptures();
+            // 松手时重新命中，只有仍在已预览的有效落点才提交。
+            s.finishGroup(s.groupGap >= 0 && s.groupTarget(e) == s.groupGap &&
+                          !(GetAsyncKeyState(VK_ESCAPE) & 0x8000));
             e.Handled(true);
         }));
-        grip.PointerCaptureLost(handler([](Session& s, auto, auto) { s.finishGroup(false); }));
+        auto cancel = handler([](Session& s, auto, PointerRoutedEventArgs e) {
+            if (s.dragGroup >= 0 && e.Pointer().PointerId() == s.groupPointer)
+                s.finishGroup(false);
+        });
+        grip.PointerCanceled(cancel);
+        grip.PointerCaptureLost(cancel);
     }
     inlineTitle(row, index, empty ? L"" : title, b);
     row.Tapped(handler([index](Session& s, auto, TappedRoutedEventArgs e) {

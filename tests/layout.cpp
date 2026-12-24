@@ -353,9 +353,6 @@ int main() {
     auto reorder = load(file);
     assert(reorder.groupCount() == 3 && reorder.groups[2].title == L"renamed");
     assert(reorder.groupHeight(reorder.groups.back(), 2) == 0);
-    std::vector<int> starts{4, 96, 132, 224};
-    assert(Layout::groupGapAt(starts, 4) == 0 && Layout::groupGapAt(starts, 223) == 3);
-    assert(Layout::groupGapAt({4, 96}, 96) == 1);
     for (size_t from = 0; from < 3; ++from)
         for (size_t gap = 0; gap <= 3; ++gap) {
             auto moved = reorder;

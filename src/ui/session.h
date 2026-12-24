@@ -63,7 +63,10 @@ class Session : public std::enable_shared_from_this<Session> {
     std::vector<TextBox> editors;
     TextBox editBox{nullptr};
     int editIndex = -1, pendingEdit = -1;
-    size_t groupGap = 0;
+    int groupGap = -1;
+    Point groupPress{};
+    Border groupBadge{nullptr}, groupGrip{nullptr};
+    unsigned groupPointer = 0;
     std::map<Key, double> offsetBase;
     std::vector<Grid> rows;
     Grid indicator{nullptr};
@@ -149,7 +152,9 @@ class Session : public std::enable_shared_from_this<Session> {
     void inlineTitle(const Grid& row, size_t index, const std::wstring& title, const TextBlock& text);
     Grid insertionHint();
     void indicate(int y, int h);
-    void previewGroup(int y);
+    int groupTarget(const PointerRoutedEventArgs& e);
+    void previewGroup(const PointerRoutedEventArgs& e);
+    void projectGroup(int gap);
     void finishGroup(bool accept);
     void heading(size_t index, int y);
 

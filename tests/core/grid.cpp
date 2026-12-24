@@ -51,6 +51,21 @@ void testAppMenu() {
     }
 }
 void testDropTargets() {
+    GridPlan dragPlan;
+    dragPlan.starts = {4, 96, 132, 224}; // A full group, a collapsed group and another full group.
+    assert(dragPlan.groupDropGap(2, 99, 4, 100) == 0);
+    assert(dragPlan.groupDropGap(2, 0, 95, 100) == 1);
+    assert(dragPlan.groupDropGap(0, 50, 132, 100) == 2);
+    assert(dragPlan.groupDropGap(0, 50, 223, 100) == 3);
+    for (int y : {-1, 4, 96, 170, 256, 500})
+        assert(dragPlan.groupDropGap(0, 50, y, 100) == -1);
+    for (int x : {-1, 100, 150})
+        assert(dragPlan.groupDropGap(2, x, 4, 100) == -1);
+    assert(dragPlan.groupShift(2, 2, 0) == -128);
+    assert(dragPlan.groupShift(1, 2, 0) == 92);
+    assert(dragPlan.groupShift(0, 0, 3) == 128);
+    assert(dragPlan.groupShift(1, 0, 3) == -92);
+    assert(dragPlan.groupShift(0, 0, -1) == 0);
     // 实测回归：第 25 个系统应用被移到了第二组第一列，不能落在第 23 个应用上。
     NativeDropGrid native(11, 1920);
     assert(native.isNeighborShift(-96, 0));

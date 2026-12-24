@@ -56,7 +56,7 @@ void Session::dropZone(int x, int y, int w, int h, size_t g, size_t gap, bool bl
     Canvas::SetTop(zone, y);
     Canvas::SetLeft(zone, x);
     zone.DragOver(handler([g, gap](Session& s, auto, DragEventArgs e) {
-        if (!s.drag.empty() || s.dragGroup >= 0) {
+        if (!s.drag.empty() && s.dragGroup < 0) {
             hideMoveBadge(e);
             s.previewMove(g, gap);
             e.AcceptedOperation(DataPackageOperation::Move);
@@ -66,15 +66,11 @@ void Session::dropZone(int x, int y, int w, int h, size_t g, size_t gap, bool bl
     zone.DragLeave(handler([](Session& s, auto, auto) { s.reorder.stopMotion(); }));
     zone.Drop(handler([g, gap](Session& s, auto, DragEventArgs e) {
         s.reorder.stopMotion(false);
-        if (s.dragGroup >= 0)
-            s.state.moveGroup(s.dragGroup, g);
-        else if (!s.drag.empty())
-            s.state.move(s.drag, g, gap);
-        else
+        if (s.dragGroup >= 0 || s.drag.empty())
             return;
+        s.state.move(s.drag, g, gap);
         e.AcceptedOperation(DataPackageOperation::Move);
         e.Handled(true);
-        s.dragGroup = -1;
         s.drag.clear();
         s.pressed.clear();
         s.dragging = false;

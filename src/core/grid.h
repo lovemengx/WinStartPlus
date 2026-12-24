@@ -50,6 +50,34 @@ struct GridPlan {
         }
     }
 
+    // 始终按拖动前的标题坐标命中，预览中的行位移不能改变落点。
+    // 末尾坐标是未分组区的分隔线，不允许整组落入下方磁贴。
+    int groupDropGap(int from, double x, double y, double width) const {
+        if (from < 0 || size_t(from) + 1 >= starts.size() || x < 0 || x >= width || y < 0)
+            return -1;
+        for (int gap = 0; gap < int(starts.size()); ++gap) {
+            const int top = starts[gap];
+            if (y < top - 8)
+                break;
+            if (y < top + Layout::headingHeight && (gap + 1 == int(starts.size()) || y < starts[gap + 1] - 4))
+                return gap == from || gap == from + 1 ? -1 : gap;
+        }
+        return -1;
+    }
+
+    int groupShift(int index, int from, int gap) const {
+        if (gap < 0)
+            return 0;
+        const int height = starts[from + 1] - starts[from];
+        if (index == from)
+            return starts[gap] - starts[from] - (gap > from ? height : 0);
+        if (index >= gap && index < from)
+            return height;
+        if (index > from && index < gap)
+            return -height;
+        return 0;
+    }
+
     struct Preview {
         Bounds marker{};
         std::vector<std::pair<Key, Bounds>> neighbors;

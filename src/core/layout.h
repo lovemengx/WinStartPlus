@@ -27,12 +27,6 @@ struct Layout {
                    group.title.find_first_not_of(L" \t\r\n") == Key::npos;
         }) != 0;
     }
-    static size_t groupGapAt(const std::vector<int>& starts, int y) {
-        size_t gap = 0;
-        while (gap + 1 < starts.size() && y > (starts[gap] + starts[gap + 1]) / 2)
-            ++gap;
-        return gap;
-    }
     int scale = 32, tileSize = 96;
     int previewScale = 0, previewTile = 0;
     std::vector<Key> folderOrder;

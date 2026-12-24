@@ -198,7 +198,22 @@ function Test-Groups {
     Complete-Anchor 'insert'
     $g=(Read-MenuLayout).groups
     Assert-Menu ($g[0].items[2] -eq $items[13]) 'Reorder failed'
-    Invoke-MenuDrag 660 369 660 114
+    # 滚动条会影响标题宽度，按同行删除按钮的实际位置定位拖动手柄。
+    Move-MenuPointer 550 369
+    Wait-UI 180
+    $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'WinStartPlus.DeleteGroup')
+    $buttons=$el.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)
+    $button=$buttons | Where-Object {$_.Current.BoundingRectangle.Contains(($_.Current.BoundingRectangle.Left+1),369)} | Select-Object -First 1
+    Assert-Menu ($null -ne $button) 'Missing third group controls'
+    $gripX=$button.Current.BoundingRectangle.Right+19
+    $beforeGroup=(Get-FileHash $layoutFile).Hash
+    Invoke-MenuDrag $gripX 369 $gripX 168
+    Assert-Menu ((Get-FileHash $layoutFile).Hash -eq $beforeGroup) 'Group moved onto a tile'
+    Invoke-MenuDrag $gripX 369 $gripX 114 16 15 230 {
+        if([MenuMouse]::GetAsyncKeyState(1) -lt 0){
+            Assert-Menu ((Get-FileHash $layoutFile).Hash -eq $beforeGroup) 'Group saved before release'
+        }
+    }
     Assert-Menu ((Read-MenuLayout).groups[0].name -eq 'C') 'Last group immovable'
     Invoke-MenuClick 80 124
     Send-MenuKey '^a'
