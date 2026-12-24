@@ -33,10 +33,8 @@ template <typename F> auto background(F run) {
     std::thread(std::move(task)).detach();
     return result;
 }
-void request(HWND w) {
-    if (showing || downloading.valid() || checking.valid() || installed)
-        return;
-    checking = background([] {
+std::future<Releases> latestReleases() {
+    return background([] {
         winrt::init_apartment();
         struct Apartment {
             ~Apartment() {
@@ -45,6 +43,11 @@ void request(HWND w) {
         } apartment;
         return check(parseVersion(WSP_WIDE(WSP_VERSION_TEXT)).value());
     });
+}
+void request(HWND w) {
+    if (showing || downloading.valid() || checking.valid() || installed)
+        return;
+    checking = latestReleases();
     SetTimer(w, poll, 100, nullptr);
 }
 void failure(HWND w, const wchar_t* reason) {
@@ -71,6 +74,14 @@ void checkNow(HWND w, void (*notify)(const wchar_t*)) {
     request(w);
 }
 static void display(HWND w);
+static void open(HWND w, bool refresh) {
+    showing = pendingDialog = true;
+    KillTimer(w, poll);
+    checking = refresh ? latestReleases() : std::future<Releases>{};
+    dismissStart(GetForegroundWindow());
+    if (!SetTimer(w, openDialog, startDismissMs, nullptr))
+        display(w);
+}
 void timer(HWND w, WPARAM id) {
     if (id == openDialog) {
         display(w);
@@ -102,7 +113,7 @@ void timer(HWND w, WPARAM id) {
             if (offers.empty())
                 notify(tr(L"当前已是最新版本。", L"WinStartPlus is up to date."));
             else
-                prompt(w);
+                open(w, false);
         }
     } else if (downloading.valid()) {
         publish(w, progress->load());
@@ -130,25 +141,44 @@ void prompt(HWND w) {
     if (showing || offers.empty() || downloading.valid() || installed)
         return;
     manualNotice = nullptr;
-    showing = pendingDialog = true;
-    dismissStart(GetForegroundWindow());
-    if (!SetTimer(w, openDialog, startDismissMs, nullptr))
-        display(w);
+    open(w, true);
+}
+// 由模态窗口的定时器轮询。只有版本变新才重绘说明，保留原来的阅读位置。
+static Refresh pollReview(HWND w) {
+    using namespace std::chrono_literals;
+    if (checking.wait_for(0s) != std::future_status::ready)
+        return Refresh::Pending;
+    Releases fresh;
+    try {
+        fresh = checking.get();
+    } catch (...) {
+        return Refresh::Failed;
+    }
+    if (fresh.empty() || fresh.begin()->first < offers.begin()->first) {
+        offers = std::move(fresh);
+        publish(w, offers.empty() ? 0 : footerUpdate::available);
+        return Refresh::Withdrawn;
+    }
+    const bool newer = fresh.begin()->first > offers.begin()->first;
+    offers = std::move(fresh);
+    publish(w, footerUpdate::available);
+    return newer ? Refresh::Newer : Refresh::Unchanged;
 }
 static void display(HWND w) {
     KillTimer(w, openDialog);
     if (!pendingDialog)
         return;
     pendingDialog = false;
-    auto result = showDialog(w, offers);
+    auto result = showDialog(w, offers, checking.valid() ? pollReview : nullptr);
+    // 取消时丢弃本次结果，后台任务不持有窗口或发布列表。
+    checking = {};
     showing = false;
-    if (result != IDOK || !IsWindow(w))
+    if (result != IDOK || !IsWindow(w) || offers.empty())
         return;
     if (!offers.begin()->second.installable()) {
         failure(w, tr(L"发布文件或校验值不可用，无法安全升级。", L"Missing release file or checksum."));
         return;
     }
-    checking = {};
     progress = std::make_shared<std::atomic_int>(footerUpdate::downloading);
     publish(w, footerUpdate::downloading);
     downloading = background([r = offers.begin()->second, state = progress] {

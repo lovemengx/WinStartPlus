@@ -11,6 +11,8 @@ namespace plusmenu::update {
 namespace {
 struct Dialog {
     const Releases& releases;
+    HWND owner;
+    ReviewPoll pollReview;
     bool zh = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE;
     BOOL dark = FALSE;
     COLORREF background{}, card{}, border{}, text{}, secondary{}, accent{}, accentText{};
@@ -67,8 +69,8 @@ struct Dialog {
         move(203, panel.left + inset, panel.top + inset, panel.right - panel.left - 2 * inset,
              panel.bottom - panel.top - 2 * inset);
         int half = (r.right - 2 * pad - px(10)) / 2;
-        move(IDOK, pad, r.bottom - px(58), half, px(36));
-        move(IDCANCEL, r.right - pad - half, r.bottom - px(58), half, px(36));
+        move(IDCANCEL, pad, r.bottom - px(58), half, px(36));
+        move(IDOK, r.right - pad - half, r.bottom - px(58), half, px(36));
         auto font = [&](int size, int weight) {
             return CreateFontW(-px(size), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY,
                                0, zh ? L"Microsoft YaHei UI" : L"Segoe UI");
@@ -84,9 +86,9 @@ struct Dialog {
         auto current = std::wstring(zh ? L"当前版本  " : L"Current version  ") + brand;
         SetDlgItemTextW(w, 202, heading.c_str());
         SetDlgItemTextW(w, 204, current.c_str());
-        SetDlgItemTextW(w, IDOK, zh ? L"立即更新" : L"Update now");
-        SetDlgItemTextW(w, IDCANCEL, zh ? L"暂不更新" : L"Not now");
+        SetDlgItemTextW(w, IDCANCEL, zh ? L"取消更新" : L"Cancel");
         auto edit = GetDlgItem(w, 203);
+        SetWindowTextW(edit, L"");
         SendMessageW(edit, EM_SETBKGNDCOLOR, 0, card);
         SendMessageW(edit, EM_EXLIMITTEXT, 0, 8 * 1024 * 1024);
         auto append = [&](const std::wstring& line, bool header) {
@@ -114,6 +116,24 @@ struct Dialog {
         SendMessageW(edit, EM_SETSEL, 0, 0);
         SendMessageW(edit, WM_VSCROLL, SB_TOP, 0);
     }
+    void status(HWND w, Refresh state) {
+        bool busy = state == Refresh::Pending;
+        auto button = GetDlgItem(w, IDOK);
+        EnableWindow(button, !busy && state != Refresh::Withdrawn);
+        SetWindowTextW(button, busy ? (zh ? L"检查新版本" : L"Checking for updates")
+                                    : (zh ? L"立即更新" : L"Update now"));
+        InvalidateRect(button, nullptr, TRUE);
+        if (state == Refresh::Newer)
+            fill(w);
+        else if (state == Refresh::Failed)
+            SetDlgItemTextW(w, 204,
+                            zh ? L"检查失败，继续更新将使用上次查到的版本。"
+                               : L"Check failed. Updating will use the previously listed version.");
+        else if (state == Refresh::Withdrawn)
+            SetDlgItemTextW(w, 204,
+                            zh ? L"该版本已撤回，请关闭窗口后重新检查。"
+                               : L"This release was withdrawn. Close and check again.");
+    }
     void rounded(HDC dc, RECT r, COLORREF fill, COLORREF edge, int radius) {
         auto b = SelectObject(dc, GetStockObject(DC_BRUSH));
         auto p = SelectObject(dc, GetStockObject(DC_PEN));
@@ -138,7 +158,7 @@ struct Dialog {
         auto dc = item.hDC;
         int old = SaveDC(dc);
         auto r = item.rcItem;
-        bool primary = item.CtlID == IDOK;
+        bool primary = item.CtlID == IDOK && !(item.itemState & ODS_DISABLED);
         FillRect(dc, &r, brush);
         if (item.itemState & ODS_SELECTED)
             InflateRect(&r, -1, -1);
@@ -165,6 +185,11 @@ INT_PTR CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) noexcept try 
         d->theme(w);
         d->layout(w);
         d->fill(w);
+        d->status(w, d->pollReview ? Refresh::Pending : Refresh::Unchanged);
+        if (d->pollReview && !SetTimer(w, 1, 100, nullptr)) {
+            d->pollReview = nullptr;
+            d->status(w, Refresh::Failed);
+        }
         ShowWindow(w, SW_SHOW);
         SetForegroundWindow(w);
         SetFocus(GetDlgItem(w, IDCANCEL));
@@ -173,6 +198,17 @@ INT_PTR CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) noexcept try 
     if (!d)
         return FALSE;
     switch (msg) {
+    case WM_TIMER:
+        if (wp == 1 && d->pollReview) {
+            auto state = d->pollReview(d->owner);
+            if (state != Refresh::Pending) {
+                KillTimer(w, 1);
+                d->pollReview = nullptr;
+                d->status(w, state);
+            }
+            return TRUE;
+        }
+        return FALSE;
     case WM_CTLCOLORSTATIC: {
         auto dc = HDC(wp);
         SetTextColor(dc, GetDlgCtrlID(HWND(lp)) == 202 ? d->text : d->secondary);
@@ -188,6 +224,8 @@ INT_PTR CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) noexcept try 
     case WM_COMMAND:
         if (LOWORD(wp) != IDOK && LOWORD(wp) != IDCANCEL)
             return FALSE;
+        if (LOWORD(wp) == IDOK && !IsWindowEnabled(GetDlgItem(w, IDOK)))
+            return TRUE;
         EndDialog(w, LOWORD(wp));
         return TRUE;
     case WM_CLOSE:
@@ -201,11 +239,11 @@ INT_PTR CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) noexcept try 
 }
 } // namespace
 
-INT_PTR showDialog(HWND owner, const Releases& releases) {
+INT_PTR showDialog(HWND owner, const Releases& releases, ReviewPoll pollReview) {
     static auto rich = LoadLibraryExW(L"Msftedit.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!rich)
         return IDCANCEL;
-    Dialog d{releases};
+    Dialog d{releases, owner, pollReview};
     return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(201), owner, procedure, LPARAM(&d));
 }
 } // namespace plusmenu::update

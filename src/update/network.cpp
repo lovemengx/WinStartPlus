@@ -32,7 +32,9 @@ std::string get(std::wstring url, size_t limit, const Progress& progress = {}) {
         Http connection(WinHttpConnect(session.get(), host.c_str(), 443, 0), WinHttpCloseHandle);
         require(bool(connection));
         Http request(WinHttpOpenRequest(connection.get(), L"GET", url.c_str() + slash, nullptr, nullptr,
-                                        nullptr, WINHTTP_FLAG_SECURE | WINHTTP_FLAG_ESCAPE_DISABLE),
+                                        nullptr,
+                                        WINHTTP_FLAG_SECURE | WINHTTP_FLAG_ESCAPE_DISABLE |
+                                            (progress ? 0 : WINHTTP_FLAG_REFRESH)),
                      WinHttpCloseHandle);
         require(request && WinHttpSendRequest(request.get(), nullptr, 0, nullptr, 0, 0, 0) &&
                 WinHttpReceiveResponse(request.get(), nullptr));

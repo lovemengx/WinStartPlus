@@ -39,6 +39,9 @@ if ($Test) {
     Invoke-Compiler tests\layout.cpp tests\core\grid.cpp tests\platform\startup.cpp tests\platform\dll-cache.cpp tests\update\updates.cpp @updateSources /Fe:build\layout-tests.exe @updateLibs advapi32.lib
     & .\build\layout-tests.exe
     if($LASTEXITCODE) { throw 'Tests failed' }
+    Invoke-Compiler tests\update\refresh.cpp src\update\releases.cpp src\update\controller.cpp /Fe:build\controller-tests.exe @updateLibs ole32.lib
+    & .\build\controller-tests.exe
+    if($LASTEXITCODE) { throw 'Update controller tests failed' }
     exit 0
 }
 # 多个界面源文件复用相同的 WinRT 预编译头，最终仍嵌入一个 EXE。
