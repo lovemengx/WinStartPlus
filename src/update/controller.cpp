@@ -1,5 +1,6 @@
 #include "controller.h"
 #include "../identity.h"
+#include "../platform/start-menu.h"
 #include "installer.h"
 #include "dialog.h"
 #include <future>
@@ -105,28 +106,8 @@ void prompt(HWND w) {
     if (showing || offers.empty() || downloading.valid() || installed)
         return;
     showing = pendingDialog = true;
-    // Windows 11 打开开始菜单时也可能由 SearchHost 持有键盘焦点。
-    DWORD pid{};
-    auto foreground = GetForegroundWindow();
-    GetWindowThreadProcessId(foreground, &pid);
-    wchar_t path[MAX_PATH]{};
-    DWORD count = MAX_PATH;
-    auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (process) {
-        QueryFullProcessImageNameW(process, 0, path, &count);
-        CloseHandle(process);
-    }
-    if ((isStartHost(pid) || !_wcsicmp(std::filesystem::path(path).filename().c_str(), L"SearchHost.exe")) &&
-        GetForegroundWindow() == foreground) {
-        INPUT escape[2]{};
-        for (auto& key : escape) {
-            key.type = INPUT_KEYBOARD;
-            key.ki.wVk = VK_ESCAPE;
-        }
-        escape[1].ki.dwFlags = KEYEVENTF_KEYUP;
-        SendInput(2, escape, sizeof(INPUT));
-    }
-    if (!SetTimer(w, openDialog, 220, nullptr))
+    dismissStart(GetForegroundWindow());
+    if (!SetTimer(w, openDialog, startDismissMs, nullptr))
         display(w);
 }
 static void display(HWND w) {

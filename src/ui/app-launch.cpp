@@ -1,12 +1,21 @@
 #include "session.h"
+#include "../platform/start-menu.h"
 #include <shellapi.h>
 
 namespace plusmenu::ui {
 
 // 仅接受本次实际点击的 Windows 固定项，不从布局文件读取命令行。
-static fire_and_forget launchAdmin(Key key) {
+static fire_and_forget launchAdmin(Key key, bool inFolder) {
     try {
-        co_await resume_background();
+        // 先收起菜单再请求授权，避免 UAC 抢走焦点。文件夹会先消费一次 Esc。
+        auto foreground = GetForegroundWindow();
+        if (dismissStart(foreground)) {
+            co_await resume_after(std::chrono::milliseconds(startDismissMs));
+            if (inFolder && dismissStart(foreground))
+                co_await resume_after(std::chrono::milliseconds(startDismissMs));
+        } else {
+            co_await resume_background();
+        }
         auto id = key.substr(7);
         auto path = id.size() > 2 && id[1] == L':' ? id : L"shell:AppsFolder\\" + id;
         PIDLIST_ABSOLUTE raw{};
@@ -111,7 +120,7 @@ void Session::watchAppClicks(const GridView& grid, const FE& cell) {
                            e.Handled(true);
                            s.restoreClick();
                            if (s.drag.empty() && !s.transition.fromFolder && s.state.runAsAdmin.contains(key))
-                               launchAdmin(key);
+                               launchAdmin(key, grid != s.list);
                        }));
     (inFolder ? folderClicks : appClicks).push_back({std::move(press), std::move(tap)});
 }
