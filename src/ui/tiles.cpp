@@ -1,6 +1,92 @@
 #include "session.h"
+#include <winrt/Windows.Devices.Input.h>
 
 namespace plusmenu::ui {
+
+// 不依赖原生标题是否完成排版或发生截断。移到另一块磁贴时重新计时。
+void Session::watchTileName(const FE& cell, bool inFolder) {
+    auto& changes = inFolder ? folder : cells;
+    for (auto node : {cell, find(cell, L"DroppedFlickerWorkaroundWrapper"), find(cell, L"Root"),
+                      find(cell, L"DisplayName")})
+        if (node && ToolTipService::GetToolTip(node))
+            changes.put(node, ToolTipService::ToolTipProperty(), nullptr);
+    auto enter = cell.PointerEntered(
+        auto_revoke, handler([](Session& s, const Inspectable& sender, PointerRoutedEventArgs e) {
+            if (e.Pointer().PointerDeviceType() != Windows::Devices::Input::PointerDeviceType::Mouse ||
+                e.Pointer().IsInContact() || s.hoverCell == sender)
+                return;
+            s.hideTileName();
+            s.hoverCell = sender.as<FE>();
+            s.hoverTimer.Start();
+        }));
+    auto cancel = handler([](Session& s, const Inspectable& sender, auto) {
+        if (s.hoverCell == sender)
+            s.hideTileName();
+    });
+    (inFolder ? folderHovers : tileHovers)
+        .push_back({std::move(enter), cell.PointerExited(auto_revoke, cancel),
+                    cell.PointerPressed(auto_revoke, cancel)});
+}
+
+void Session::hideTileName() {
+    if (!hoverCell)
+        return;
+    hoverTimer.Stop();
+    hoverCell = nullptr;
+    if (auto tip = std::exchange(tileTip, Popup{nullptr}))
+        tip.IsOpen(false);
+}
+
+void Session::showTileName() try {
+    hoverTimer.Stop();
+    if (!hoverCell || !hoverCell.IsLoaded() || side || dragGroup >= 0 || !drag.empty() ||
+        (GetAsyncKeyState(VK_LBUTTON) & 0x8000) || (GetAsyncKeyState(VK_RBUTTON) & 0x8000))
+        return;
+    auto text = find(hoverCell, L"DisplayName").try_as<TextBlock>();
+    auto name = text ? text.Text() : hstring{};
+    if (name.empty())
+        name = AutomationProperties::GetName(hoverCell);
+    if (name.empty())
+        return;
+    auto root = hoverCell.XamlRoot();
+    if (!root)
+        return;
+    auto size = root.Size();
+    const bool dark = main.ActualTheme() == ElementTheme::Dark;
+    TextBlock label;
+    label.Text(name);
+    label.FontSize(12);
+    label.TextWrapping(TextWrapping::Wrap);
+    label.Foreground(SolidColorBrush(dark ? Windows::UI::Colors::White() : Windows::UI::Colors::Black()));
+    Border bubble;
+    bubble.Child(label);
+    bubble.IsHitTestVisible(false);
+    bubble.CornerRadius({5, 5, 5, 5});
+    bubble.Padding({9, 5, 9, 5});
+    bubble.Background(
+        SolidColorBrush(dark ? Windows::UI::Color{255, 43, 43, 43} : Windows::UI::Color{255, 249, 249, 249}));
+    bubble.BorderBrush(
+        SolidColorBrush(dark ? Windows::UI::Color{65, 255, 255, 255} : Windows::UI::Color{55, 0, 0, 0}));
+    bubble.BorderThickness({1, 1, 1, 1});
+    bubble.MaxWidth(std::min(380.f, size.Width));
+    bubble.Measure(size);
+    auto desired = bubble.DesiredSize();
+    auto point = origin(hoverCell, nullptr);
+    double x = point.X + (hoverCell.ActualWidth() - desired.Width) / 2;
+    double y = point.Y - desired.Height - 5;
+    if (y < 0)
+        y = point.Y + hoverCell.ActualHeight() + 5;
+    tileTip = Popup();
+    tileTip.XamlRoot(root);
+    tileTip.IsHitTestVisible(false);
+    tileTip.Child(bubble);
+    tileTip.HorizontalOffset(std::clamp(x, 0., std::max(0., double(size.Width - desired.Width))));
+    tileTip.VerticalOffset(std::clamp(y, 0., std::max(0., double(size.Height - desired.Height))));
+    tileTip.IsOpen(true);
+} catch (...) {
+    // 系统可能正在回收磁贴或关闭 XAML 窗口，提示失败不影响菜单。
+    hideTileName();
+}
 
 // 异步读取完成时磁贴可能已重建，必须核对会话代次。
 fire_and_forget Session::sharpen(std::weak_ptr<Session> weak, weak_ref<Image> dest, Key key, unsigned token,

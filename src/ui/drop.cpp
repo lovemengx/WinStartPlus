@@ -119,6 +119,7 @@ void Session::installDrag() {
     }));
     clean.push_back([blank, grid = panel] { grid.ContextRequested(blank); });
     PointerEventHandler press = handler([](Session& s, auto, PointerRoutedEventArgs e) {
+        s.hideTileName();
         auto point = e.GetCurrentPoint(s.list);
         auto pos = point.Position();
         for (auto& [key, p] : s.slots) {

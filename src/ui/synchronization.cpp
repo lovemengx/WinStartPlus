@@ -57,6 +57,8 @@ void Session::update() {
     auto anchor = origin(frame, nullptr);
     bool showing = anchor.Y < screen.height - 160 && anchor.Y >= -30;
     phase = showing ? std::min(3, phase + 1) : 0;
+    if (hoverCell && (!showing || !hoverCell.IsLoaded() || dragGroup >= 0 || !drag.empty()))
+        hideTileName();
     if (!showing && !dirty && !transition.released) {
         context.clear();
         closeEditor(true);

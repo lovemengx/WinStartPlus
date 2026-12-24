@@ -5,6 +5,8 @@
 namespace plusmenu::ui {
 
 void Session::unwatchFolders() {
+    hideTileName();
+    folderHovers.clear();
     folderClicks.clear();
     for (auto& f : folderGrids) {
         f.grid.DragItemsStarting(f.start);
@@ -223,12 +225,17 @@ void Session::checkFolder() {
     if (target == activeFolder && !dirty)
         return;
     folder.restore();
+    if (target != activeFolder)
+        hideTileName();
+    folderHovers.clear();
     folderClicks.clear();
     if (target)
         for (auto& f : folderGrids)
             for (unsigned i = 0; i < f.grid.Items().Size(); ++i)
-                if (auto cell = f.grid.ContainerFromIndex(i).try_as<FE>())
+                if (auto cell = f.grid.ContainerFromIndex(i).try_as<FE>()) {
+                    watchTileName(cell, true);
                     watchAppClicks(f.grid, cell);
+                }
     activeFolder = target;
     if (target && state.iconSize() != 32) {
         std::function<void(DependencyObject)> visit = [&](DependencyObject node) {

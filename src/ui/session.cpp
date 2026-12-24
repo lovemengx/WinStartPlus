@@ -43,6 +43,8 @@ void Session::begin(GridView grid) {
     // 首次连接时尽快等到两次稳定的固定列表，随后恢复低频检查。
     warmupTicks = 8;
     timer.Interval(std::chrono::milliseconds(16));
+    hoverTimer.Interval(std::chrono::milliseconds(500));
+    hoverTimer.Tick(handler([](Session& s, auto, auto) { s.showTileName(); }));
     reorder.onTick(handler([](Session& s, auto, auto) { s.reorder.animate(); }));
     tick = timer.Tick([self = shared_from_this()](auto&&, auto&&) noexcept {
         try {
@@ -61,6 +63,8 @@ void Session::teardown() noexcept {
     resizeGuard = {};
     resizingSurface = false;
     try {
+        hideTileName();
+        tileHovers.clear();
         reorder.stopMotion();
         clearDragSurface();
         restoreClick();
@@ -175,8 +179,11 @@ void Session::setup() {
     // 用激活通知唤醒布局，不拦截 Win 键，也不修改系统的弹出动画。
     if (auto window = CoreWindow::GetForCurrentThread()) {
         auto token = window.Activated(handler([](Session& s, auto, WindowActivatedEventArgs e) {
-            if (e.WindowActivationState() == CoreWindowActivationState::Deactivated || s.side ||
-                !s.drag.empty() || s.transition.released || s.revealAt)
+            if (e.WindowActivationState() == CoreWindowActivationState::Deactivated) {
+                s.hideTileName();
+                return;
+            }
+            if (s.side || !s.drag.empty() || s.transition.released || s.revealAt)
                 return;
             s.phase = 0;
             s.warmupTicks = 4;

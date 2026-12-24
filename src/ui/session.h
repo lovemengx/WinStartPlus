@@ -39,6 +39,19 @@ class Session : public std::enable_shared_from_this<Session> {
     TextBlock iconReadout{nullptr}, tileReadout{nullptr};
     weak_ref<MenuFlyoutPresenter> lastPopup;
     Key context;
+    struct HoverEvents {
+        UIElement::PointerEntered_revoker enter;
+        UIElement::PointerExited_revoker leave;
+        UIElement::PointerPressed_revoker press;
+    };
+    std::vector<HoverEvents> tileHovers, folderHovers;
+    DispatcherTimer hoverTimer;
+    FE hoverCell{nullptr};
+    Popup tileTip{nullptr};
+    void watchTileName(const FE& cell, bool inFolder);
+    void hideTileName();
+    void showTileName();
+
     struct AppEvents {
         UIElement::PointerPressed_revoker press;
         UIElement::Tapped_revoker tap;

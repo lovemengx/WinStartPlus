@@ -11,6 +11,7 @@ void Session::layout() {
     clearDragSurface();
     ++generation;
     folders.clearPreviews();
+    tileHovers.clear();
     appClicks.clear();
     cells.restore();
     offsets.clear();
@@ -135,6 +136,7 @@ void Session::layout() {
         }
         {
             styleTile(c);
+            watchTileName(c, false);
             if (!state.runAsAdmin.empty())
                 watchAppClicks(list, c);
             if (state.iconSize() > 32 && !state.previewScale && !state.previewTile)
