@@ -140,27 +140,29 @@ void Session::styleTile(const FE& item) {
             folders.attach(state, logos, items);
         }
     }
+    double inset = state.labelInset();
+    Thickness margin{inset, 0, inset, double(state.labelBottom())};
     auto caption = find(root, L"DisplayNameAndDownloadIconContainer");
     if (caption) {
-        place(caption, VerticalAlignment::Bottom, {6, 0, 6, 4});
+        place(caption, VerticalAlignment::Bottom, margin);
         if (!state.showLabels)
             cells.hide(caption);
         cells.put(caption, FE::HorizontalAlignmentProperty(), box_value(HorizontalAlignment::Left));
-        cells.w(caption, extent - 12);
+        cells.w(caption, extent - 2 * inset);
     }
     if (auto text = find(root, L"DisplayName").try_as<TextBlock>()) {
         cells.put(text, FE::MarginProperty(), box_value(Thickness{}));
         if (logos) {
-            place(text, VerticalAlignment::Bottom, {6, 0, 6, 4});
+            place(text, VerticalAlignment::Bottom, margin);
             if (!state.showLabels)
                 cells.hide(text);
         }
         cells.put(text, FE::HorizontalAlignmentProperty(), box_value(HorizontalAlignment::Stretch));
-        cells.put(text, FE::MaxWidthProperty(), box_value(extent - 12));
+        cells.put(text, FE::MaxWidthProperty(), box_value(extent - 2 * inset));
         cells.put(text, TextBlock::TextAlignmentProperty(), box_value(TextAlignment::Center));
         cells.put(text, TextBlock::TextWrappingProperty(), box_value(TextWrapping::NoWrap));
         cells.put(text, TextBlock::MaxLinesProperty(), box_value(1));
-        cells.put(text, TextBlock::FontSizeProperty(), box_value(11.5));
+        cells.put(text, TextBlock::FontSizeProperty(), box_value(state.compactLabel() ? 9.5 : 11.5));
     }
 }
 

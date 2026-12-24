@@ -39,6 +39,16 @@ class Session : public std::enable_shared_from_this<Session> {
     TextBlock iconReadout{nullptr}, tileReadout{nullptr};
     weak_ref<MenuFlyoutPresenter> lastPopup;
     Key context;
+    struct AppEvents {
+        UIElement::PointerPressed_revoker press;
+        UIElement::Tapped_revoker tap;
+    };
+    std::vector<AppEvents> appClicks, folderClicks;
+    void watchAppClicks(const GridView& grid, const FE& cell);
+    bool releasePending = false;
+    GridView mutedGrid{nullptr};
+    Key adminPress;
+    void restoreClick();
 
     // 系统固定项与本地布局的对应关系
     std::vector<FE> containers;

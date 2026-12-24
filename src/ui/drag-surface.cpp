@@ -84,10 +84,10 @@ void Session::beginDragSurface(bool snapshot) {
                 caption.FontSize(labelText.FontSize());
                 caption.Foreground(labelText.Foreground());
                 caption.TextAlignment(TextAlignment::Center);
-                caption.Width(extent - 12);
+                caption.Width(extent - 2 * state.labelInset());
                 caption.TextTrimming(TextTrimming::CharacterEllipsis);
-                Canvas::SetLeft(caption, 6);
-                Canvas::SetTop(caption, extent - 20);
+                Canvas::SetLeft(caption, state.labelInset());
+                Canvas::SetTop(caption, extent - state.labelHeight());
                 tile.Children().Append(caption);
             }
         Canvas::SetLeft(tile, slots.at(key).X);

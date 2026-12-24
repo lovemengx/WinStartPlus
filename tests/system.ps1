@@ -213,11 +213,11 @@ function Test-Appearance {
     Invoke-MenuDrag 292 443 486 443
     Assert-Menu ((Read-MenuLayout).iconSize -eq 64) 'Icon max'
     Invoke-MenuDrag 448 443 195 443
-    Assert-Menu ((Read-MenuLayout).iconSize -eq 16) 'Icon min'
+    Assert-Menu ((Read-MenuLayout).iconSize -eq 12) 'Icon min'
     Invoke-MenuDrag 231 500 490 500
     Assert-Menu ((Read-MenuLayout).tileSize -eq 160) 'Tile max'
     Invoke-MenuDrag 448 500 194 500
-    Assert-Menu ((Read-MenuLayout).tileSize -eq 56) 'Tile min'
+    Assert-Menu ((Read-MenuLayout).tileSize -eq 32) 'Tile min'
     Invoke-MenuClick 232 538
     Assert-Menu ((Read-MenuLayout).showLabels) 'Labels on'
     Close-Menu

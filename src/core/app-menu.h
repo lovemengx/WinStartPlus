@@ -6,7 +6,8 @@
 namespace plusmenu::appmenu {
 enum Action {
     Admin,
-    Location,
+    Target,
+    Shortcut,
     Taskbar,
     Start,
     Uninstall,
@@ -21,9 +22,9 @@ inline Command identify(std::wstring_view text) {
     if (text == L"以管理员身份运行" || text == L"Run as administrator")
         return {Admin, text};
     if (text == L"打开文件位置" || text == L"打开文件所在位置")
-        return {Location, L"打开文件所在位置"};
+        return {Shortcut, L"打开图标所在位置"};
     if (text == L"Open file location")
-        return {Location, text};
+        return {Shortcut, L"Open shortcut location"};
     if (text == L"固定到任务栏" || text == L"将其固定到任务栏")
         return {Taskbar, L"将其固定到任务栏"};
     if (text == L"从任务栏取消固定" || text == L"Pin to taskbar" || text == L"Unpin from taskbar")
@@ -39,22 +40,30 @@ inline Command identify(std::wstring_view text) {
     return {Count, {}};
 }
 
+inline bool hasTarget(std::wstring_view key, bool hasShortcut) {
+    if (!key.starts_with(L"tile-W~") || key.size() <= 7)
+        return false;
+    auto id = key.substr(7);
+    return hasShortcut || (id.size() > 3 && id[1] == L':' && id[2] == L'\\');
+}
+
 struct Selection {
-    std::array<int, Count> index{-1, -1, -1, -1, -1};
+    std::array<int, Count> index{-1, -1, -1, -1, -1, -1};
     void add(Action action, int i) {
         if (action != Count && index[action] < 0)
             index[action] = i;
     }
-    // 每两项一组。负数仅表示两个非空组之间的分隔线。
+    // 管理员、位置、固定、卸载。负数仅表示两个非空组之间的分隔线。
     std::vector<int> rows() const {
         std::vector<int> result;
+        constexpr std::array<int, Count> groups{0, 1, 1, 2, 2, 3};
         int group = -1;
         for (int i = 0; i < Count; ++i) {
             if (index[i] < 0)
                 continue;
-            if (group >= 0 && i / 2 != group)
+            if (group >= 0 && groups[i] != group)
                 result.push_back(-1);
-            group = i / 2;
+            group = groups[i];
             result.push_back(index[i]);
         }
         return result;

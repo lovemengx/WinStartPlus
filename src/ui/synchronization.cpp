@@ -49,6 +49,9 @@ void Session::update() {
         clearDragSurface();
         dirty = true;
     }
+    // 按下后拖出或取消时可能没有 Tapped，给已排队的松手事件留一帧。
+    if (mutedGrid && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000) && std::exchange(releasePending, true))
+        restoreClick();
     trackDrop();
     auto b = visible();
     auto anchor = origin(frame, nullptr);

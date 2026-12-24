@@ -1,9 +1,11 @@
 #include "session.h"
 #include "../core/app-menu.h"
+#include <propkey.h>
 
 namespace plusmenu::ui {
 
 void Session::unwatchFolders() {
+    folderClicks.clear();
     for (auto& f : folderGrids) {
         f.grid.DragItemsStarting(f.start);
         f.grid.DragItemsCompleted(f.stop);
@@ -11,21 +13,67 @@ void Session::unwatchFolders() {
     folderGrids.clear();
 }
 
+// 只定位目标，不执行快捷方式，也不把启动参数拼进路径。
+static fire_and_forget revealTarget(Key key) {
+    try {
+        co_await resume_background();
+        auto id = key.substr(7);
+        std::filesystem::path target(id);
+        if (!target.is_absolute() || !_wcsicmp(target.extension().c_str(), L".lnk")) {
+            auto name = target.is_absolute() ? id : L"shell:AppsFolder\\" + id;
+            com_ptr<IShellItem2> app;
+            check_hresult(SHCreateItemFromParsingName(name.c_str(), nullptr, IID_PPV_ARGS(app.put())));
+            constexpr PROPERTYKEY property = INIT_PKEY_Link_TargetParsingPath;
+            PWSTR raw{};
+            check_hresult(app->GetString(property, &raw));
+            std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> path(raw, CoTaskMemFree);
+            if (!path)
+                throw hresult_error(E_FAIL);
+            target = path.get();
+        }
+        if (target.is_absolute() && std::filesystem::exists(target)) {
+            PIDLIST_ABSOLUTE raw{};
+            check_hresult(SHParseDisplayName(target.c_str(), nullptr, &raw, 0, nullptr));
+            std::unique_ptr<std::remove_pointer_t<PIDLIST_ABSOLUTE>, decltype(&ILFree)> item(raw, ILFree);
+            check_hresult(SHOpenFolderAndSelectItems(item.get(), 0, nullptr, 0));
+            co_return;
+        }
+    } catch (...) {
+    }
+    MessageBoxW(nullptr, tr(L"无法定位该应用的目标文件。", L"Could not locate the target file."),
+                L"WinStartPlus", MB_OK | MB_ICONWARNING);
+}
+
 // 复用 Windows 提供的原始菜单项，保留图标、命令绑定和系统确认流程。
-static bool appCommands(const Windows::Foundation::Collections::IVector<MenuFlyoutItemBase>& source) {
+static bool appCommands(const Windows::Foundation::Collections::IVector<MenuFlyoutItemBase>& source,
+                        const ToggleMenuFlyoutItem& option, const Key& key) {
     appmenu::Selection selection;
     for (unsigned i = 0; i < source.Size(); ++i) {
         auto item = source.GetAt(i).try_as<MenuFlyoutItem>();
         if (item && item.IsEnabled() && item.Visibility() == Visibility::Visible)
             selection.add(appmenu::identify(item.Text()).action, int(i));
     }
-    auto rows = selection.rows();
-    if (rows.empty())
+    if (std::ranges::all_of(selection.index, [](int index) { return index < 0; }))
         return false;
+    const int targetIndex = int(source.Size());
+    if (appmenu::hasTarget(key, selection.index[appmenu::Shortcut] >= 0))
+        selection.add(appmenu::Target, targetIndex);
+    auto rows = selection.rows();
     std::vector<MenuFlyoutItemBase> items;
     for (auto i : rows) {
         if (i < 0) {
             items.emplace_back(MenuFlyoutSeparator());
+            continue;
+        }
+        if (i == targetIndex) {
+            MenuFlyoutItem target;
+            target.Text(tr(L"打开文件所在位置", L"Open file location"));
+            FontIcon icon;
+            icon.Glyph(L"\uE8B7");
+            icon.FontSize(16);
+            target.Icon(icon);
+            target.Click([key](auto, auto) { revealTarget(key); });
+            items.emplace_back(target);
             continue;
         }
         auto item = source.GetAt(i).as<MenuFlyoutItem>();
@@ -34,6 +82,30 @@ static bool appCommands(const Windows::Foundation::Collections::IVector<MenuFlyo
         if (command.label != std::wstring_view(text))
             item.Text(hstring(command.label));
         items.emplace_back(item);
+        if (command.action == appmenu::Admin && option) {
+            // Windows 为勾号和图标同时留位。按相邻系统命令的实际文字位置对齐。
+            option.Loaded([item](const Inspectable& sender, auto) {
+                auto row = sender.as<FE>();
+                if (auto check = find(row, L"CheckGlyph").try_as<FontIcon>()) {
+                    check.Glyph(L"\uE73E");
+                    // 仅缩放绘制结果，避免撑宽图标列、挤动文字。
+                    ScaleTransform scale;
+                    scale.ScaleX(1.6);
+                    scale.ScaleY(1.6);
+                    check.RenderTransformOrigin({.5f, .5f});
+                    check.RenderTransform(scale);
+                    check.Foreground(item.Foreground());
+                }
+                auto label = find(row, L"TextBlock");
+                auto reference = find(item, L"TextBlock");
+                if (!label || !reference)
+                    return;
+                TranslateTransform shift;
+                shift.X(origin(reference, item).X - origin(label, row).X);
+                label.RenderTransform(shift);
+            });
+            items.emplace_back(option);
+        }
     }
     source.ReplaceAll(items);
     return true;
@@ -51,7 +123,20 @@ void Session::menuCommands() {
         if (!source)
             continue;
         if (activeFolder || !Layout::isFolder(context)) {
-            if (appCommands(source)) {
+            ToggleMenuFlyoutItem option{nullptr};
+            if (context.starts_with(L"tile-") && context.size() > 7 && context[6] == L'~') {
+                option = ToggleMenuFlyoutItem();
+                option.Text(tr(L"默认以管理员身份运行", L"Always run as administrator"));
+                option.IsChecked(state.runAsAdmin.contains(context));
+                option.Click(handler([key = context](Session& s, const Inspectable& sender, auto) {
+                    if (sender.as<ToggleMenuFlyoutItem>().IsChecked())
+                        s.state.runAsAdmin.insert(key);
+                    else
+                        s.state.runAsAdmin.erase(key);
+                    s.saveState();
+                }));
+            }
+            if (appCommands(source, option, context)) {
                 lastPopup = make_weak(presenter);
                 context.clear();
             }
@@ -115,6 +200,7 @@ void Session::checkFolder() {
                 std::any_of(folderGrids.begin(), folderGrids.end(), [&](auto& f) { return f.grid == grid; }))
                 continue;
             auto start = grid.DragItemsStarting(handler([](Session& s, auto, auto) {
+                s.restoreClick();
                 if (s.revealAt)
                     s.clearDragSurface();
                 if (s.dragSurface || s.ids.empty() || s.containers.size() != s.ids.size())
@@ -137,6 +223,12 @@ void Session::checkFolder() {
     if (target == activeFolder && !dirty)
         return;
     folder.restore();
+    folderClicks.clear();
+    if (target)
+        for (auto& f : folderGrids)
+            for (unsigned i = 0; i < f.grid.Items().Size(); ++i)
+                if (auto cell = f.grid.ContainerFromIndex(i).try_as<FE>())
+                    watchAppClicks(f.grid, cell);
     activeFolder = target;
     if (target && state.iconSize() != 32) {
         std::function<void(DependencyObject)> visit = [&](DependencyObject node) {

@@ -24,6 +24,8 @@ inline Layout load(const fs::path& file) {
         std::clamp(int(cfg.GetNamedNumber(L"tileSize", legacy)), Layout::minTile, Layout::maxTile);
     for (auto key : cfg.GetNamedArray(L"folderOrder", json::JsonArray()))
         state.folderOrder.emplace_back(key.GetString());
+    for (auto key : cfg.GetNamedArray(L"runAsAdmin", json::JsonArray()))
+        state.runAsAdmin.emplace(key.GetString());
     state.showLabels = cfg.GetNamedBoolean(L"showLabels", true);
     for (auto entry : cfg.GetNamedArray(L"groups")) {
         auto obj = entry.GetObject();
@@ -49,6 +51,10 @@ inline void save(const Layout& state, const fs::path& path) {
     json::JsonObject root;
     root.SetNamedValue(L"iconSize", JsonValue::CreateNumberValue(state.scale));
     root.SetNamedValue(L"tileSize", JsonValue::CreateNumberValue(state.tileSize));
+    json::JsonArray admin;
+    for (const auto& key : state.runAsAdmin)
+        admin.Append(JsonValue::CreateStringValue(key));
+    root.SetNamedValue(L"runAsAdmin", admin);
     json::JsonArray folders;
     for (auto& key : state.folderOrder)
         folders.Append(JsonValue::CreateStringValue(key));

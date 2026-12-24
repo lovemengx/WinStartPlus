@@ -153,6 +153,7 @@ void Session::installDrag() {
         clean.push_back([token, grid = list] { grid.PointerPressed(token); });
     }
     auto start = list.DragItemsStarting(handler([](Session& s, auto, DragItemsStartingEventArgs e) {
+        s.restoreClick();
         if (e.Items().Size()) {
             if (s.transition.released || s.revealAt)
                 s.clearDragSurface();

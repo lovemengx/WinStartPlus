@@ -30,10 +30,11 @@ struct Layout {
     int scale = 32, tileSize = 96;
     int previewScale = 0, previewTile = 0;
     std::vector<Key> folderOrder;
+    std::set<Key> runAsAdmin;
     bool showLabels = true;
     std::map<Key, Bounds> screens;
 
-    static constexpr int minIcon = 16, maxIcon = 64, minTile = 56, maxTile = 160;
+    static constexpr int minIcon = 12, maxIcon = 64, minTile = 32, maxTile = 160;
     // 水平间距和垂直间距独立，换行与鼠标命中必须使用相同的列步长。
     static constexpr int columnGap = 2, rowGapSize = 4, headingHeight = 32, panelInset = 60;
     int measureWidth(int screenWidth) const {
@@ -46,18 +47,31 @@ struct Layout {
     int tile() const {
         return std::clamp(previewTile ? previewTile : tileSize, minTile, maxTile);
     }
+    bool compactLabel() const {
+        return tile() < 40;
+    }
+    int labelHeight() const {
+        return compactLabel() ? 14 : 20;
+    }
+    int labelInset() const {
+        return compactLabel() ? 2 : 6;
+    }
+    int labelBottom() const {
+        return compactLabel() ? 1 : 4;
+    }
     int iconLimit() const {
-        return std::min(maxIcon, tile() - (showLabels ? 28 : 8));
+        return std::clamp(tile() - (showLabels ? 28 : 8), minIcon, maxIcon);
     }
     int iconSize() const {
         return std::clamp(previewScale ? previewScale : scale, minIcon, iconLimit());
     }
     int iconTop() const {
-        return std::min((tile() - iconSize()) / 2, tile() - iconSize() - (showLabels ? 23 : 4));
+        return std::min((tile() - iconSize()) / 2,
+                        tile() - iconSize() - (showLabels ? (compactLabel() ? 16 : 23) : 4));
     }
     static constexpr int folderSide = 3, folderCapacity = folderSide * folderSide;
     Bounds folderSlot(int index) const {
-        const int available = tile() - (showLabels ? 20 : 0);
+        const int available = tile() - (showLabels ? labelHeight() : 0);
         const int step = (available - 6) / folderSide;
         const int size = std::min(iconSize(), step - std::max(2, step / 6));
         const int span = step * (folderSide - 1) + size;

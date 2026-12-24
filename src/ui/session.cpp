@@ -63,6 +63,7 @@ void Session::teardown() noexcept {
     try {
         reorder.stopMotion();
         clearDragSurface();
+        restoreClick();
         unwatchFolders();
         if (options)
             options.Hide();
@@ -104,6 +105,7 @@ void Session::teardown() noexcept {
     slots.clear();
     folder.restore();
     folders.clearPreviews();
+    appClicks.clear();
     cells.restore();
     compact.restore();
     narrow = false;

@@ -11,14 +11,21 @@ void testAppMenu() {
     for (auto text : {L"移到前面", L"从“开始”屏幕取消固定", L"卸载", L"固定到任务栏", L"打开文件位置",
                       L"应用设置", L"以管理员身份运行", L"卸载", L"新建窗口"})
         selected.add(identify(text).action, index++);
-    assert((selected.rows() == std::vector<int>{6, 4, -1, 3, 1, -1, 2}));
-    assert(identify(L"打开文件位置").label == L"打开文件所在位置");
+    assert((selected.rows() == std::vector<int>{6, -1, 4, -1, 3, 1, -1, 2}));
+    selected.add(Target, 9);
+    assert((selected.rows() == std::vector<int>{6, -1, 9, 4, -1, 3, 1, -1, 2}));
+    assert(hasTarget(L"tile-W~Example.App", true));
+    assert(hasTarget(L"tile-W~C:\\Program Files\\Example.exe", false));
+    assert(!hasTarget(L"tile-W~", true) && !hasTarget(L"tile-P~Store", false));
+    assert(!hasTarget(L"folder@1", true));
+    assert(identify(L"Open file location").label == L"Open shortcut location");
+    assert(identify(L"打开文件位置").label == L"打开图标所在位置");
     assert(identify(L"固定到任务栏").label == L"将其固定到任务栏");
     assert(identify(L"卸载").label == L"卸载软件");
     assert(identify(L"从任务栏取消固定").action == Taskbar);
     assert(identify(L"Unpin from taskbar").label == L"Unpin from taskbar");
     assert(identify(L"Unpin from Start").action == Start);
-    for (unsigned mask = 0; mask < 32; ++mask) {
+    for (unsigned mask = 0; mask < (1u << Count); ++mask) {
         Selection available;
         for (int i = Count - 1; i >= 0; --i)
             if (mask & (1u << i))
@@ -34,7 +41,8 @@ void testAppMenu() {
                 continue;
             }
             assert(row > previous);
-            assert(separator == (previous >= 0 && row / 2 != previous / 2));
+            bool sameGroup = (previous == Target && row == Shortcut) || (previous == Taskbar && row == Start);
+            assert(separator == (previous >= 0 && !sameGroup));
             seen |= 1u << row;
             previous = row;
             separator = false;
@@ -60,7 +68,7 @@ void testDropTargets() {
             assert(grid.centerX(index) < std::max(width, grid.width));
         }
     }
-    for (int tile = 56; tile <= 160; ++tile) {
+    for (int tile = Layout::minTile; tile <= Layout::maxTile; ++tile) {
         Layout layout;
         layout.tileSize = tile;
         assert(layout.pitch() == tile + 2 && layout.row() == tile + 4);

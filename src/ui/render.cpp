@@ -11,6 +11,7 @@ void Session::layout() {
     clearDragSurface();
     ++generation;
     folders.clearPreviews();
+    appClicks.clear();
     cells.restore();
     offsets.clear();
     slots.clear();
@@ -129,6 +130,8 @@ void Session::layout() {
         }
         {
             styleTile(c);
+            if (!state.runAsAdmin.empty())
+                watchAppClicks(list, c);
             if (state.iconSize() > 32 && !state.previewScale && !state.previewTile)
                 if (auto image = find(c, L"Logo").try_as<Image>())
                     sharpen(weak_from_this(), make_weak(image), ids[i], generation,
@@ -151,9 +154,9 @@ void Session::layout() {
             bool logo = part.Name() != L"DisplayNameAndDownloadIconContainer";
             auto p = origin(part, item);
             // The native folder hover animations own these parts' RenderTransform.
-            double dx = (logo ? (state.tile() - part.ActualWidth()) / 2 : 6.) - p.X;
+            double dx = (logo ? (state.tile() - part.ActualWidth()) / 2 : state.labelInset()) - p.X;
             double dy = (logo ? state.iconTop() + (state.iconSize() - part.ActualHeight()) / 2
-                              : state.tile() - part.ActualHeight() - 4) -
+                              : state.tile() - part.ActualHeight() - state.labelBottom()) -
                         p.Y;
             if (std::abs(dx) > .5 || std::abs(dy) > .5) {
                 auto m = part.Margin();

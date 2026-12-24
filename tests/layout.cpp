@@ -7,7 +7,7 @@
 using namespace plusmenu;
 void testResize(const wchar_t* file) {
     const Bounds screen{0, 0, 1920, 1032}, original{137, 70, 800, 880};
-    for (int tile = 56; tile <= 160; ++tile)
+    for (int tile = Layout::minTile; tile <= Layout::maxTile; ++tile)
         for (int mask : {1, 2, 4, 8, 5, 6, 9, 10})
             for (int dx : {-3000, -381, -1, 0, 1, 381, 3000})
                 for (int dy : {-3000, -551, -1, 0, 1, 551, 3000}) {
@@ -48,7 +48,7 @@ void testResize(const wchar_t* file) {
     assert(guard.defer(true, 2000));
     guard.finish(2000);
     assert(guard.defer(false, 2599) && !guard.defer(false, 2600));
-    for (int tile : {56, 72, 96, 160}) {
+    for (int tile : {32, 56, 72, 96, 160}) {
         model.tileSize = tile;
         auto min = minimumPanel(tile);
         assert(model.columnsForList(min.width - Layout::panelInset) == 1);
@@ -203,19 +203,33 @@ int main() {
     save(full, file);
     auto committed = load(file);
     assert(committed.tile() == 72 && !committed.showLabels && !committed.previewScale);
+    Layout compact;
+    compact.tileSize = 1;
+    compact.runAsAdmin.insert(L"tile-W~Example");
+    save(compact, file);
+    compact = load(file);
+    assert(compact.tile() == 32 && compact.iconSize() == 12);
+    assert(compact.runAsAdmin.contains(L"tile-W~Example") && !compact.runAsAdmin.contains(L"tile-W~Other"));
+    compact.runAsAdmin.clear();
+    save(compact, file);
+    assert(load(file).runAsAdmin.empty());
     Layout sizing;
     for (bool text : {true, false})
-        for (int tile = 56; tile <= 160; ++tile)
-            for (int icon = 16; icon <= 64; ++icon) {
+        for (int tile = Layout::minTile; tile <= Layout::maxTile; ++tile)
+            for (int icon = Layout::minIcon; icon <= Layout::maxIcon; ++icon) {
                 sizing.scale = icon;
                 sizing.tileSize = tile;
                 sizing.showLabels = text;
                 assert(sizing.tile() == tile && sizing.iconSize() <= icon);
                 assert(sizing.iconTop() >= 4);
+                auto larger = sizing;
+                larger.tileSize++;
+                assert(larger.iconSize() >= sizing.iconSize());
                 for (int i = 0; i < 9; ++i) {
                     auto b = sizing.folderSlot(i);
                     assert(b.left >= 3 && b.top >= 3 && b.width == b.height && b.width > 0);
-                    assert(b.left + b.width <= tile - 3 && b.top + b.height <= tile - (text ? 23 : 3));
+                    assert(b.left + b.width <= tile - 3 &&
+                           b.top + b.height <= tile - (text ? sizing.labelHeight() + 3 : 3));
                     assert(b.left == sizing.folderSlot(i % 3).left);
                     assert(b.top == sizing.folderSlot(i / 3 * 3).top);
                     if (i % 3)
@@ -223,7 +237,7 @@ int main() {
                     if (i >= 3)
                         assert(b.top > sizing.folderSlot(i - 3).top + b.height);
                 }
-                assert(sizing.iconTop() + sizing.iconSize() <= tile - (text ? 23 : 4));
+                assert(sizing.iconTop() + sizing.iconSize() <= tile - (text ? sizing.labelHeight() + 2 : 4));
             }
     sizing.scale = 61;
     sizing.tileSize = 57;
@@ -344,6 +358,7 @@ int main() {
     std::ofstream(file)
         << R"({"iconSize":48,"groups":[{"name":"Legacy","items":["1"]},{"name":"","items":["2"]}],"monitors":[]})";
     auto old = load(file);
+    assert(old.runAsAdmin.empty());
     assert(old.showLabels && old.tile() == 120 && old.iconSize() == 48);
     assert(old.groups.size() == 2 && old.groups.front().title == L"Legacy" &&
            old.groups.back().items[0] == L"2");
