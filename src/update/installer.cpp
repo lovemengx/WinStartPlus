@@ -1,4 +1,5 @@
 #include "installer.h"
+#include "elevation.h"
 #include "../identity.h"
 #include <fstream>
 #include <algorithm>
@@ -111,15 +112,17 @@ void restart() {
         for (int i = 0; i < 150 && WaitForSingleObject(process.get(), 100) == WAIT_TIMEOUT; ++i) {
             HWND w = FindWindowW(controllerClass, nullptr);
             DWORD owner{};
-            if (w && GetWindowThreadProcessId(w, &owner) && owner == pid && GetPropW(w, stateProp))
+            if (w && GetWindowThreadProcessId(w, &owner) && owner == pid && GetPropW(w, stateProp)) {
+                finishInstall(true);
                 return;
+            }
         }
         if (WaitForSingleObject(process.get(), 0) == WAIT_TIMEOUT) {
             TerminateProcess(process.get(), 1);
             WaitForSingleObject(process.get(), 5000);
         }
     }
-    bool ok = restore(path, previous()) && launch(path, L"", pid);
+    bool ok = rollback() && launch(path, L"", pid);
     MessageBoxW(nullptr, ok ? L"新版启动失败，已恢复旧版。" : L"升级失败，请检查程序目录中的旧版备份。",
                 L"WinStartPlus", MB_ICONERROR);
 }
@@ -136,8 +139,14 @@ void cleanupPrevious(const wchar_t* args) {
         (executable() != path && backup != path))
         return;
     std::thread([h = std::move(parent), backup] {
-        if (WaitForSingleObject(h.get(), 30000) == WAIT_OBJECT_0)
-            DeleteFileW(backup.c_str());
+        if (WaitForSingleObject(h.get(), 30000) != WAIT_OBJECT_0)
+            return;
+        // 管理员安装进程可能比托盘进程稍晚退出。
+        for (int i = 0; i < 20 && !DeleteFileW(backup.c_str()); ++i) {
+            if (GetLastError() == ERROR_FILE_NOT_FOUND)
+                break;
+            Sleep(100);
+        }
     }).detach();
 }
 } // namespace plusmenu::update

@@ -3,6 +3,7 @@
 #include "identity.h"
 #include "update/controller.h"
 #include "update/installer.h"
+#include "update/elevation.h"
 #include <xamlom.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -289,6 +290,9 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 }
 } // namespace
 int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
+    constexpr std::wstring_view command = L"--install-update ";
+    if (std::wstring_view(args).starts_with(command))
+        return plusmenu::update::installWorker(args + command.size());
     zh = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE;
     preview = !wcscmp(args, L"--preview");
     if (!wcscmp(args, L"--cleanup-dlls")) {
@@ -367,8 +371,7 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
         // 其他会话仍可能占用磁盘文件。仅本会话的宿主影响新版加载。
         if (restart && !released) {
             restart = false;
-            const bool restored =
-                plusmenu::update::restore(plusmenu::update::executable(), plusmenu::update::previous());
+            const bool restored = plusmenu::update::rollback();
             MessageBoxW(
                 nullptr,
                 restored

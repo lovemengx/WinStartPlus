@@ -1,4 +1,5 @@
 #include "../../src/update/controller.h"
+#include "../../src/update/elevation.h"
 #include "../../src/update/dialog.h"
 #include "../../src/update/installer.h"
 #include "../../src/identity.h"
@@ -10,6 +11,14 @@
 namespace plusmenu::update {
 // 用固定的发布顺序运行真实控制器，不访问 GitHub、不弹窗、不替换测试机上的程序。
 std::atomic_int requests{}, downloads{};
+Install startInstall(HWND, const Release&) {
+    assert(!canCheckNow());
+    static int attempts = 0;
+    return ++attempts == 1 ? Install::Cancelled : Install::Direct;
+}
+Install pollInstall(int&) {
+    std::abort();
+}
 int dialogs = 0, notices = 0;
 Releases check(Version) {
     const int step = ++requests;
@@ -48,6 +57,10 @@ INT_PTR showDialog(HWND owner, const Releases& releases, ReviewPoll review) {
         assert(state == Refresh::Withdrawn && releases.empty());
     if (dialogs == 4)
         assert(state == Refresh::Unchanged && releases.size() == 2);
+    if (dialogs == 6) {
+        assert(state == Refresh::Unchanged);
+        return IDOK;
+    }
     if (dialogs == 5) {
         assert(state == Refresh::Newer && releases.size() == 2);
         assert(releases.begin()->second.tag == L"v0.5.16" && releases.rbegin()->second.tag == L"v0.5.15");
@@ -56,7 +69,7 @@ INT_PTR showDialog(HWND owner, const Releases& releases, ReviewPoll review) {
     return IDCANCEL;
 }
 std::string download(const Release& r, const Progress&) {
-    assert(r.tag == L"v0.5.16" && r.size == 16 && dialogs == 5);
+    assert(r.tag == L"v0.5.16" && r.size == 16 && dialogs == 6);
     ++downloads;
     return "new";
 }
@@ -105,8 +118,11 @@ int main() {
     timer(w, hourly);
     waitFor(w, [&] { return target() == L"v0.5.15"; });
     prompt(w);
+    waitFor(w, canCheckNow);
+    assert(dialogs == 5 && downloads == 0 && target() == L"v0.5.16");
+    prompt(w);
     waitFor(w, restarting);
-    assert(target() == L"v0.5.16" && requests == 8 && downloads == 1 && dialogs == 5);
+    assert(target() == L"v0.5.16" && requests == 9 && downloads == 1 && dialogs == 6);
     DestroyWindow(w);
     puts("Update refresh, cancellation, offline, withdrawal and latest package tests passed");
 }

@@ -2,14 +2,17 @@
 
 在 Windows 11 的开始菜单里，把常用软件排成 Windows 10 风格的磁贴。你可以把办公、开发和娱乐软件分开放，调整图标大小，或通过菜单宽度和磁贴大小改变每行显示的数量。按 Win 键照常打开菜单，搜索、账户和电源按钮仍由 Windows 提供。
 
-**[下载 WinStartPlus v0.5.18](https://github.com/lovemengx/WinStartPlus/releases/download/v0.5.18/WinStartPlus.exe)** · [查看所有版本和校验值](https://github.com/lovemengx/WinStartPlus/releases)
+**[下载 WinStartPlus v0.5.19](https://github.com/lovemengx/WinStartPlus/releases/download/v0.5.19/WinStartPlus.exe)** · [查看所有版本和校验值](https://github.com/lovemengx/WinStartPlus/releases)
 
-适用于 Windows 11 x64 新版开始菜单。v0.5.18 是预览版，EXE 未使用代码签名证书签名。程序依赖 Windows 内部的 XAML 控件，系统更新、显示缩放和多屏环境可能影响兼容性。
+适用于 Windows 11 x64 新版开始菜单。v0.5.19 是预览版，EXE 未使用代码签名证书签名。程序依赖 Windows 内部的 XAML 控件，系统更新、显示缩放和多屏环境可能影响兼容性。
 
-## 本次更新 · v0.5.18
+## 本次更新 · v0.5.19
 
-- 修复隐藏图标文字后启动程序，首次悬停无法查看应用名称的问题。无论是否显示文字，鼠标在磁贴上停留 0.5 秒即可查看完整名称。
-- 移到另一块磁贴时，原提示会消失并重新计时。移开鼠标、开始拖动或收起菜单时，提示会自动关闭。
+- 修复程序位于 `Program Files` 等受保护目录时无法自动升级的问题。从 v0.5.19 开始，点击“立即更新”后，只有在权限不足时才会请求一次管理员授权。
+- 取消授权会保留当前版本和更新提醒。升级成功后，程序按原有权限重启，登录启动和后台检查更新无需授权。
+- 如果旧组件无法释放或新版启动失败，程序会尝试恢复旧版。若旧版备份仍被占用，程序会尝试安排在下次 Windows 重启时清理。
+
+**从旧版升级**　如果当前版本无法写入安装目录，请先[手动升级](#软件升级)到 v0.5.19。之后再升级即可使用上述授权流程。
 
 ## 第一次使用
 
@@ -52,7 +55,6 @@
 - 选择“退出并清理”或自动升级重启时，如果当前会话的开始菜单宿主仍加载着 WinStartPlus 的 DLL，程序会结束该宿主，由 Windows 重新启动，再尝试清理。开始菜单会短暂中断，分组和登录启动设置保留。
 - 如果需要完全移除程序，先取消勾选“登录时启动”，选择“退出并清理”，注销后重新登录，再删除 EXE 和上述目录。删除目录前请备份需要保留的布局。
 - 预览版使用 Windows XAML 诊断接口。Windows 更新可能改变内部控件结构。遇到异常请先在托盘选择“退出并清理”，再重新打开开始菜单。若仍异常，注销并重新登录可重新初始化桌面。
-- 支持 `WinStartPlus.exe --exit` 退出当前实例。
 
 ## 软件升级
 
@@ -61,8 +63,10 @@
 从 v0.5.16 起，右键单击托盘图标，选择“检查新版本”即可手动检查。发现新版时会直接显示更新内容，点击“立即更新”才会下载。已是最新版或检查失败时，托盘会显示通知。
 
 1. 点击开始菜单底栏的“有新版本可升级”（窄菜单中显示“有更新”），窗口会先显示上次查到的更新内容。右侧按钮显示“检查新版本”时，程序正在查询 GitHub Releases。只有发现更高版本才刷新说明，按从新到旧的顺序列出各版本的更新内容。
-2. 检查结束后，点击右侧“立即更新”直接下载窗口中显示的版本。若检查失败，窗口会提示继续更新将使用上次查到的版本。点击左侧“取消更新”会关闭窗口。只要还有可用版本，底栏就会保留提醒。下载期间可在开始菜单底栏查看目标版本和进度条。
-3. 程序核验下载文件的 SHA-256、产品、架构和版本，在原位置替换并重启。升级成功只显示托盘通知。若无法确认旧组件已释放或新版启动失败，程序会尝试恢复旧版。目录不可写时，请手动升级。
+2. 检查结束后，点击右侧“立即更新”，按需完成授权后下载窗口中显示的版本。若检查失败，窗口会提示继续更新将使用上次查到的版本。点击左侧“取消更新”会关闭窗口。只要还有可用版本，底栏就会保留提醒。下载期间可在开始菜单底栏查看目标版本和进度条。
+3. 程序核验下载文件的 SHA-256、产品、架构和版本，在原位置替换并重启。升级成功只显示托盘通知。若无法确认旧组件已释放或新版启动失败，程序会尝试恢复旧版。
+
+**安装目录权限**　从 v0.5.19 起，程序在点击“立即更新”后检测写入权限。需要管理员权限时，Windows 会为本次升级请求一次 UAC 授权。取消授权会保留旧版和更新提醒。新版仍按原有权限启动，登录时启动和后台检查更新都不会请求授权。若系统仍占用旧版备份，安装进程会尝试安排在下次系统重启时清理。
 
 **手动升级**　右键点击托盘图标，选择“退出并清理”（旧版选择“退出”），用下载的新版替换原来的 `WinStartPlus.exe`，再双击运行。原有布局会自动保留。
 
@@ -89,7 +93,7 @@ Windows 负责维护固定项和文件夹成员。WinStartPlus 在原生固定�
 | 拖动磁贴 | [drag-surface.cpp](src/ui/drag-surface.cpp) 计算移动预览，[reorder-motion.h](src/ui/reorder-motion.h) 播放位移动画。[drop.cpp](src/ui/drop.cpp) 在松手后提交分组变化。拖到磁贴中央时由 Windows 处理文件夹合并，随后重新同步。 |
 | 调整菜单和分组 | [resize.cpp](src/ui/resize.cpp) 按 [panel.h](src/core/panel.h) 的边界规则调整窗口。[groups.cpp](src/ui/groups.cpp) 处理改名、折叠和整组移动。两者都通过会话保存布局。 |
 | 右键与启动 | [folders.cpp](src/ui/folders.cpp) 根据 [app-menu.h](src/core/app-menu.h) 筛选和排列系统命令，加入定位目标和管理员复选框。[app-launch.cpp](src/ui/app-launch.cpp) 为已勾选的应用请求 Windows 管理员授权，普通单击沿用系统启动流程。 |
-| 检查与安装升级 | [controller.cpp](src/update/controller.cpp) 调度 [network.cpp](src/update/network.cpp) 请求 Releases，由 [releases.cpp](src/update/releases.cpp) 筛选版本和整理说明。[appearance.cpp](src/ui/appearance.cpp) 读取托盘窗口上的更新状态并显示进度。点击提醒后，宿主通知托盘进程打开 [dialog.cpp](src/update/dialog.cpp) 中的对话框。确认后下载，由 [installer.cpp](src/update/installer.cpp) 校验、替换并重启。 |
+| 检查与安装升级 | [controller.cpp](src/update/controller.cpp) 调度 [network.cpp](src/update/network.cpp) 请求 Releases，由 [releases.cpp](src/update/releases.cpp) 筛选版本和整理说明。[appearance.cpp](src/ui/appearance.cpp) 读取托盘窗口上的更新状态并显示进度。点击提醒后，宿主通知托盘进程打开 [dialog.cpp](src/update/dialog.cpp) 中的对话框。确认后由 [elevation.cpp](src/update/elevation.cpp) 检查权限，必要时启用独立的管理员进程下载与替换文件。[installer.cpp](src/update/installer.cpp) 负责校验、替换、重启和失败回滚。 |
 
 ## 构建与验证
 

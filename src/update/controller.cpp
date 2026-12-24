@@ -2,6 +2,7 @@
 #include "../identity.h"
 #include "../platform/start-menu.h"
 #include "installer.h"
+#include "elevation.h"
 #include "dialog.h"
 #include <future>
 #include <thread>
@@ -16,6 +17,7 @@ void (*manualNotice)(const wchar_t*) = nullptr;
 std::future<Releases> checking;
 std::future<std::string> downloading;
 std::shared_ptr<std::atomic_int> progress;
+bool installing = false;
 bool showing = false, pendingDialog = false, installed = false;
 const wchar_t* tr(const wchar_t* cn, const wchar_t* en) {
     return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE ? cn : en;
@@ -45,10 +47,15 @@ std::future<Releases> latestReleases() {
     });
 }
 void request(HWND w) {
-    if (showing || downloading.valid() || checking.valid() || installed)
+    if (installing || showing || downloading.valid() || checking.valid() || installed)
         return;
     checking = latestReleases();
     SetTimer(w, poll, 100, nullptr);
+}
+void beginRestart(HWND w) {
+    installed = true;
+    publish(w, footerUpdate::restarting);
+    SetTimer(w, poll, 450, nullptr);
 }
 void failure(HWND w, const wchar_t* reason) {
     publish(w, footerUpdate::available);
@@ -64,7 +71,7 @@ void start(HWND w) {
     request(w);
 }
 bool canCheckNow() {
-    return !manualNotice && !showing && !downloading.valid() && !installed;
+    return !installing && !manualNotice && !showing && !downloading.valid() && !installed;
 }
 void checkNow(HWND w, void (*notify)(const wchar_t*)) {
     if (!canCheckNow())
@@ -94,7 +101,21 @@ void timer(HWND w, WPARAM id) {
     if (id != poll || showing)
         return;
     using namespace std::chrono_literals;
-    if (checking.valid()) {
+    if (installing) {
+        int value{};
+        auto result = pollInstall(value);
+        if (result == Install::Pending) {
+            publish(w, value);
+            return;
+        }
+        installing = false;
+        KillTimer(w, poll);
+        if (result == Install::Ready)
+            beginRestart(w);
+        else
+            failure(w, tr(L"升级失败，请检查网络和安装目录权限后重试。",
+                          L"Update failed. Check your connection and installation folder permissions."));
+    } else if (checking.valid()) {
         if (checking.wait_for(0s) != std::future_status::ready)
             return;
         KillTimer(w, poll);
@@ -127,9 +148,7 @@ void timer(HWND w, WPARAM id) {
                               L"Could not verify or replace the application. Check folder permissions."));
                 return;
             }
-            installed = true;
-            publish(w, footerUpdate::restarting);
-            SetTimer(w, poll, 450, nullptr);
+            beginRestart(w);
         } catch (...) {
             failure(w, tr(L"下载或校验失败，原版本未更改。请稍后重试。",
                           L"Download or verification failed. Please try again."));
@@ -138,7 +157,7 @@ void timer(HWND w, WPARAM id) {
         DestroyWindow(w);
 }
 void prompt(HWND w) {
-    if (showing || offers.empty() || downloading.valid() || installed)
+    if (installing || showing || offers.empty() || downloading.valid() || installed)
         return;
     manualNotice = nullptr;
     open(w, true);
@@ -177,6 +196,22 @@ static void display(HWND w) {
         return;
     if (!offers.begin()->second.installable()) {
         failure(w, tr(L"发布文件或校验值不可用，无法安全升级。", L"Missing release file or checksum."));
+        return;
+    }
+    showing = true;
+    auto mode = startInstall(w, offers.begin()->second);
+    showing = false;
+    if (mode == Install::Cancelled)
+        return;
+    if (mode == Install::Failed) {
+        failure(w, tr(L"无法启动升级程序，请检查权限或手动升级。",
+                      L"Could not start the updater. Check permissions or update manually."));
+        return;
+    }
+    if (mode == Install::Pending) {
+        installing = true;
+        publish(w, footerUpdate::downloading);
+        SetTimer(w, poll, 100, nullptr);
         return;
     }
     progress = std::make_shared<std::atomic_int>(footerUpdate::downloading);

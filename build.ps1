@@ -36,7 +36,7 @@ if ($Probe) {
 $updateSources = Get-ChildItem src\update\*.cpp -Exclude controller.cpp,dialog.cpp | ForEach-Object FullName
 $updateLibs = 'winhttp.lib','bcrypt.lib','version.lib','windowsapp.lib','user32.lib'
 if ($Test) {
-    Invoke-Compiler tests\layout.cpp tests\core\grid.cpp tests\platform\startup.cpp tests\platform\dll-cache.cpp tests\update\updates.cpp @updateSources /Fe:build\layout-tests.exe @updateLibs advapi32.lib
+    Invoke-Compiler tests\layout.cpp tests\core\grid.cpp tests\platform\startup.cpp tests\platform\dll-cache.cpp tests\update\updates.cpp @updateSources /Fe:build\layout-tests.exe @updateLibs advapi32.lib ole32.lib shell32.lib
     & .\build\layout-tests.exe
     if($LASTEXITCODE) { throw 'Tests failed' }
     Invoke-Compiler tests\update\refresh.cpp src\update\releases.cpp src\update\controller.cpp /Fe:build\controller-tests.exe @updateLibs ole32.lib

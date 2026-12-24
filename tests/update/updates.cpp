@@ -1,5 +1,6 @@
 #include "../../src/update/installer.h"
 #include "../../src/identity.h"
+#include "../../src/update/elevation.h"
 #include <cassert>
 #include <fstream>
 
@@ -24,6 +25,9 @@ void testUpdates() {
     auto r = result.begin()->second;
     assert(r.tag == L"v0.5.10" && r.notes == L"• 变更十\r\n");
     assert(result.rbegin()->second.notes == L"• 变更九\r\n");
+    assert(installWorker(L"") != 0);
+    assert(installWorker(L"123 invalid ../test 1 bad") != 0);
+    assert(startInstall(nullptr, r) == Install::Direct);
     assert(r.installable() && sha256("abc") == r.digest);
     for (unsigned patch : {7, 9, 10, 11}) {
         result.clear();
