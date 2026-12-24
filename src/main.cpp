@@ -83,18 +83,23 @@ fs::path unpack(const fs::path& dir) {
     return file;
 }
 
+void showNotice(const wchar_t* message) {
+    cancelStartupTimer();
+    auto notice = tray;
+    notice.uFlags = NIF_INFO;
+    notice.dwInfoFlags = NIIF_INFO;
+    wcscpy_s(notice.szInfoTitle, L"WinStartPlus");
+    wcsncpy_s(notice.szInfo, message, _TRUNCATE);
+    Shell_NotifyIconW(NIM_MODIFY, &notice);
+}
+
 void report(std::wstring message, bool popup = false) {
     status = message;
     wcsncpy_s(tray.szTip, (L"WinStartPlus · " + message).c_str(), _TRUNCATE);
     tray.uFlags = NIF_TIP;
-    if (popup && !preview) {
-        cancelStartupTimer();
-        tray.uFlags |= NIF_INFO;
-        tray.dwInfoFlags = NIIF_INFO;
-        wcscpy_s(tray.szInfoTitle, L"WinStartPlus");
-        wcsncpy_s(tray.szInfo, message.c_str(), _TRUNCATE);
-    }
     Shell_NotifyIconW(NIM_MODIFY, &tray);
+    if (popup && !preview)
+        showNotice(message.c_str());
     SetWindowTextW(window, status.c_str());
 }
 void addIcon() {
@@ -193,11 +198,15 @@ bool releaseStartHost() {
 void menu() {
     enum {
         AutoStart = 1,
+        CheckUpdates,
         ExitAndClean
     };
     auto m = CreatePopupMenu();
     const bool enabled = plusmenu::startup::enabled();
     AppendMenuW(m, MF_STRING | (enabled ? MF_CHECKED : 0), AutoStart, tr(L"登录时启动", L"Start at login"));
+    const bool canCheck = !preview && plusmenu::update::canCheckNow();
+    AppendMenuW(m, MF_STRING | (canCheck ? MF_ENABLED : MF_GRAYED), CheckUpdates,
+                tr(L"检查新版本", L"Check for updates"));
     AppendMenuW(m, MF_STRING, ExitAndClean, tr(L"退出并清理", L"Exit and clean up"));
     POINT pt{};
     GetCursorPos(&pt);
@@ -207,6 +216,8 @@ void menu() {
     if (id == ExitAndClean) {
         exitAndClean = true;
         DestroyWindow(window);
+    } else if (id == CheckUpdates && canCheck) {
+        plusmenu::update::checkNow(window, showNotice);
     } else if (id == AutoStart) {
         if (plusmenu::startup::setEnabled(!enabled))
             MessageBoxW(window, tr(L"无法更新登录启动设置。", L"Failed to update login preference."),
@@ -336,12 +347,8 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
     SetPropW(window, stateProp, HANDLE(1));
     attach();
     if (updated) {
-        tray.uFlags = NIF_INFO;
-        tray.dwInfoFlags = NIIF_INFO;
-        wcscpy_s(tray.szInfoTitle, L"WinStartPlus");
         auto message = std::wstring(tr(L"升级成功，当前版本为 ", L"Successfully updated to ")) + brand;
-        wcsncpy_s(tray.szInfo, message.c_str(), _TRUNCATE);
-        Shell_NotifyIconW(NIM_MODIFY, &tray);
+        showNotice(message.c_str());
     }
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {

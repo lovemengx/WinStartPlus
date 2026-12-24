@@ -6,11 +6,13 @@
 #include <future>
 #include <thread>
 #include <atomic>
+#include <utility>
 #include <winrt/base.h>
 
 namespace plusmenu::update {
 namespace {
 Releases offers;
+void (*manualNotice)(const wchar_t*) = nullptr;
 std::future<Releases> checking;
 std::future<std::string> downloading;
 std::shared_ptr<std::atomic_int> progress;
@@ -58,6 +60,16 @@ void start(HWND w) {
     SetTimer(w, hourly, 3600000, nullptr);
     request(w);
 }
+bool canCheckNow() {
+    return !manualNotice && !showing && !downloading.valid() && !installed;
+}
+void checkNow(HWND w, void (*notify)(const wchar_t*)) {
+    if (!canCheckNow())
+        return;
+    // 启动或定时检查尚未结束时，共用该请求，只反馈一次。
+    manualNotice = notify;
+    request(w);
+}
 static void display(HWND w);
 void timer(HWND w, WPARAM id) {
     if (id == openDialog) {
@@ -75,10 +87,22 @@ void timer(HWND w, WPARAM id) {
         if (checking.wait_for(0s) != std::future_status::ready)
             return;
         KillTimer(w, poll);
+        auto notify = std::exchange(manualNotice, nullptr);
         try {
             offers = checking.get();
-            publish(w, offers.empty() ? 0 : footerUpdate::available);
-        } catch (...) { /* 网络不可用时保留已有结果。 */
+        } catch (...) {
+            // 保留上次的底栏提醒。后台检查失败不打扰用户。
+            if (notify)
+                notify(tr(L"检查新版本失败，请检查网络连接或稍后重试。",
+                          L"Could not check for updates. Check your connection or try again later."));
+            return;
+        }
+        publish(w, offers.empty() ? 0 : footerUpdate::available);
+        if (notify) {
+            if (offers.empty())
+                notify(tr(L"当前已是最新版本。", L"WinStartPlus is up to date."));
+            else
+                prompt(w);
         }
     } else if (downloading.valid()) {
         publish(w, progress->load());
@@ -105,6 +129,7 @@ void timer(HWND w, WPARAM id) {
 void prompt(HWND w) {
     if (showing || offers.empty() || downloading.valid() || installed)
         return;
+    manualNotice = nullptr;
     showing = pendingDialog = true;
     dismissStart(GetForegroundWindow());
     if (!SetTimer(w, openDialog, startDismissMs, nullptr))

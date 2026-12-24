@@ -25,9 +25,9 @@ function Invoke-TrayItem([int]$index,[bool]$checked) {
 
     $menu=[TrayTest]::SendMessage($popup,0x1e1,0,0)
     $rect=[TrayTest+Rect]::new()
-    Assert-Menu ([TrayTest]::GetMenuItemCount($menu) -eq 2) 'Expected exactly two commands'
-    $names='登录时启动','退出并清理'
-    foreach($i in 0,1){
+    Assert-Menu ([TrayTest]::GetMenuItemCount($menu) -eq 3) 'Expected exactly three commands'
+    $names='登录时启动','检查新版本','退出并清理'
+    foreach($i in 0,1,2){
         $label=[Text.StringBuilder]::new(64)
         [void][TrayTest]::GetMenuString($menu,$i,$label,64,0x400)
         Assert-Menu ($label.ToString() -eq $names[$i]) "Unexpected command $label"
@@ -69,7 +69,7 @@ if($ExitAndClean){
     $loaded=@((Get-Process -Id $owner).Modules | Where-Object FileName -like "$cache\WinStartPlus-*.dll" | ForEach-Object FileName)
     Assert-Menu ($loaded.Count -gt 0) 'No loaded UI DLL'
     $app=Get-MenuProcess
-    Invoke-TrayItem 1 $enabled
+    Invoke-TrayItem 2 $enabled
     Assert-Menu ($app.WaitForExit(6000)) 'Cleanup timed out'
     foreach($module in $loaded){
         Assert-Menu (!(Test-Path -LiteralPath $module)) 'Loaded DLL still present'
