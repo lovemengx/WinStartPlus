@@ -34,4 +34,13 @@ inline LSTATUS setEnabled(bool enable, HKEY root = HKEY_CURRENT_USER) {
     return RegSetKeyValueW(root, runPath, L"WinStartPlus", REG_SZ, cmd.c_str(),
                            DWORD((cmd.size() + 1) * sizeof(wchar_t)));
 }
+// 仅在退出后 DLL 被锁定且没有正常登录启动时使用。清理模式不会再次登记。
+inline LSTATUS scheduleCacheCleanup(HKEY root = HKEY_CURRENT_USER) {
+    auto cmd = launchCommand() + L" --cleanup-dlls";
+    if (cmd.size() >= 260)
+        return ERROR_FILENAME_EXCED_RANGE;
+    return RegSetKeyValueW(root, L"Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
+                           L"WinStartPlus.Cleanup", REG_SZ, cmd.c_str(),
+                           DWORD((cmd.size() + 1) * sizeof(wchar_t)));
+}
 } // namespace plusmenu::startup

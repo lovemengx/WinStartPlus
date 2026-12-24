@@ -137,6 +137,14 @@ void Session::end() noexcept {
     } catch (...) {
     }
     teardown();
+    // 确认已撤销界面改动。DLL 的加载引用由 Windows 持有。
+    try {
+        if (auto event = OpenEventW(EVENT_MODIFY_STATE, FALSE, teardownEventName(controller).c_str())) {
+            SetEvent(event);
+            CloseHandle(event);
+        }
+    } catch (...) {
+    }
 }
 
 void Session::fail(HRESULT hr) noexcept {

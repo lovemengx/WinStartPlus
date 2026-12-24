@@ -1,13 +1,16 @@
 #include "platform/startup.h"
+#include "platform/dll-cache.h"
 #include "identity.h"
 #include "update/controller.h"
 #include "update/installer.h"
 #include <xamlom.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <tlhelp32.h>
 #include <filesystem>
 #include <fstream>
 #include <vector>
+#include <utility>
 #include <algorithm>
 
 namespace fs = std::filesystem;
@@ -15,11 +18,22 @@ namespace {
 HWND window;
 NOTIFYICONDATAW tray{sizeof(tray)};
 DWORD host = 0;
+bool exitAndClean = false;
 bool zh = true, preview = false, attached = false;
 int retries = 0, waitCount = 0;
 std::wstring status;
 fs::path dll;
+plusmenu::dllcache::Handle detached(nullptr, CloseHandle);
 UINT taskbarCreated;
+constexpr UINT_PTR startupTimer = 2;
+constexpr UINT startupDurationMs = 1500;
+bool startupPending = false;
+
+void cancelStartupTimer() {
+    startupPending = false;
+    KillTimer(window, startupTimer);
+}
+
 const wchar_t* tr(const wchar_t* cn, const wchar_t* en) {
     return zh ? cn : en;
 }
@@ -35,22 +49,23 @@ DWORD startProcess() {
     return 0;
 }
 
-fs::path unpack() {
+fs::path cacheDirectory() {
     PWSTR local = nullptr;
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)))
         throw 1;
     fs::path dir = fs::path(local) / L"WinStartPlus";
     CoTaskMemFree(local);
+    return dir;
+}
+
+fs::path unpack(const fs::path& dir) {
     fs::create_directories(dir);
     auto res = FindResourceW(nullptr, MAKEINTRESOURCEW(101), RT_RCDATA);
     auto bytes = static_cast<const char*>(LockResource(LoadResource(nullptr, res)));
     DWORD count = SizeofResource(nullptr, res);
     if (!count || !bytes)
         throw 2;
-    unsigned long long hash = 14695981039346656037ULL;
-    for (DWORD i = 0; i < count; ++i)
-        hash = (hash ^ static_cast<unsigned char>(bytes[i])) * 1099511628211ULL;
-    auto file = dir / (L"WinStartPlus-" + std::to_wstring(hash) + L".dll");
+    auto file = dir / plusmenu::dllcache::filename(bytes, count);
     if (!fs::exists(file)) {
         auto temp = file.wstring() + L".tmp";
         std::ofstream out(fs::path(temp), std::ios::binary | std::ios::trunc);
@@ -73,6 +88,7 @@ void report(std::wstring message, bool popup = false) {
     wcsncpy_s(tray.szTip, (L"WinStartPlus · " + message).c_str(), _TRUNCATE);
     tray.uFlags = NIF_TIP;
     if (popup && !preview) {
+        cancelStartupTimer();
         tray.uFlags |= NIF_INFO;
         tray.dwInfoFlags = NIIF_INFO;
         wcscpy_s(tray.szInfoTitle, L"WinStartPlus");
@@ -107,8 +123,13 @@ void attach() {
                    true);
         return;
     }
-    if (host != pid)
+    if (host != pid) {
+        // 初次启动已清理过。宿主重启后再试一次。
+        static bool seenHost = false;
+        if (std::exchange(seenHost, true))
+            plusmenu::dllcache::cleanup(dll.parent_path(), dll);
         retries = 5;
+    }
     host = pid;
     attached = false;
     waitCount = 5;
@@ -137,23 +158,56 @@ void attach() {
     }
 }
 
+// 托盘清理和升级重启共用。只处理当前会话、加载了本程序组件的系统开始菜单宿主。
+bool releaseStartHost() {
+    if (!host)
+        return true;
+    using plusmenu::dllcache::Handle;
+    Handle process(
+        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE, FALSE, host),
+        CloseHandle);
+    if (!process)
+        return GetLastError() == ERROR_INVALID_PARAMETER;
+    auto stopped = [&] { return WaitForSingleObject(process.get(), 0) == WAIT_OBJECT_0; };
+    if (!isStartHost(host))
+        return stopped();
+    auto raw = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, host);
+    if (raw == INVALID_HANDLE_VALUE)
+        return stopped();
+    Handle snapshot(raw, CloseHandle);
+    MODULEENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    for (BOOL ok = Module32FirstW(raw, &entry); ok; ok = Module32NextW(raw, &entry)) {
+        fs::path path(entry.szExePath);
+        if (_wcsicmp(path.parent_path().c_str(), dll.parent_path().c_str()) ||
+            !plusmenu::dllcache::candidate(path.filename().native()))
+            continue;
+        // Windows 负责重新启动自己的开始菜单宿主。不操作 Explorer 或其他会话。
+        if (!TerminateProcess(process.get(), 0))
+            return stopped();
+        return WaitForSingleObject(process.get(), 3000) == WAIT_OBJECT_0;
+    }
+    return GetLastError() == ERROR_NO_MORE_FILES || stopped();
+}
+
 void menu() {
     enum {
         AutoStart = 1,
-        Exit
+        ExitAndClean
     };
     auto m = CreatePopupMenu();
     const bool enabled = plusmenu::startup::enabled();
     AppendMenuW(m, MF_STRING | (enabled ? MF_CHECKED : 0), AutoStart, tr(L"登录时启动", L"Start at login"));
-    AppendMenuW(m, MF_STRING, Exit, tr(L"退出", L"Exit"));
+    AppendMenuW(m, MF_STRING, ExitAndClean, tr(L"退出并清理", L"Exit and clean up"));
     POINT pt{};
     GetCursorPos(&pt);
     SetForegroundWindow(window);
     auto id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, window, nullptr);
     DestroyMenu(m);
-    if (id == Exit)
+    if (id == ExitAndClean) {
+        exitAndClean = true;
         DestroyWindow(window);
-    else if (id == AutoStart) {
+    } else if (id == AutoStart) {
         if (plusmenu::startup::setEnabled(!enabled))
             MessageBoxW(window, tr(L"无法更新登录启动设置。", L"Failed to update login preference."),
                         L"WinStartPlus", MB_ICONERROR);
@@ -173,7 +227,16 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     }
     switch (msg) {
     case WM_TIMER:
-        if (w == 1)
+        if (w == startupTimer) {
+            if (startupPending) {
+                cancelStartupTimer();
+                // Windows 11 忽略 uTimeout，使用空通知撤回启动气泡。
+                auto clear = tray;
+                clear.uFlags = NIF_INFO;
+                clear.szInfo[0] = clear.szInfoTitle[0] = 0;
+                Shell_NotifyIconW(NIM_MODIFY, &clear);
+            }
+        } else if (w == 1)
             attach();
         else
             plusmenu::update::timer(h, w);
@@ -183,6 +246,8 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             plusmenu::update::prompt(h);
         return 0;
     case notifyTray:
+        if (startupPending && l == NIN_BALLOONSHOW)
+            SetTimer(h, startupTimer, startupDurationMs, nullptr);
         if (l == WM_RBUTTONUP || l == WM_LBUTTONUP)
             menu();
         return 0;
@@ -200,6 +265,8 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         }
         return 0;
     case WM_DESTROY:
+        if (attached)
+            detached.reset(CreateEventW(nullptr, TRUE, FALSE, teardownEventName(h).c_str()));
         RemovePropW(h, updateProp);
         RemovePropW(h, stateProp);
         RemovePropW(h, probeProp);
@@ -213,6 +280,13 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
     zh = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE;
     preview = !wcscmp(args, L"--preview");
+    if (!wcscmp(args, L"--cleanup-dlls")) {
+        try {
+            plusmenu::dllcache::cleanup(cacheDirectory());
+        } catch (...) {
+        }
+        return 0;
+    }
     auto prior = FindWindowW(controllerClass, nullptr);
     if (!wcscmp(args, L"--exit")) {
         if (prior)
@@ -227,7 +301,14 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
     if (!instance || GetLastError() == ERROR_ALREADY_EXISTS)
         return 1;
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    dll = unpack();
+    const auto dir = cacheDirectory();
+    dll = unpack(dir);
+    // 其他会话的清理进程也不能删除当前正在使用或等待加载的组件。
+    auto raw = CreateFileW(dll.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (raw == INVALID_HANDLE_VALUE)
+        throw 5;
+    plusmenu::dllcache::Handle inUse(raw, CloseHandle);
+    plusmenu::dllcache::cleanup(dir, dll);
     WNDCLASSW wc{};
     wc.hInstance = app;
     wc.hIcon = LoadIconW(app, MAKEINTRESOURCEW(1));
@@ -243,12 +324,18 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
         SetPropW(window, probeProp, HANDLE(1));
     taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     addIcon();
+    const bool updated = std::wstring_view(args).starts_with(L"--updated ");
+    if (!updated && !preview) {
+        report(tr(L"程序已启动。", L"WinStartPlus has started."), true);
+        startupPending = true;
+        SetTimer(window, startupTimer, startupDurationMs, nullptr);
+    }
     SetTimer(window, 1, 2000, nullptr);
     if (!preview)
         plusmenu::update::start(window);
     SetPropW(window, stateProp, HANDLE(1));
     attach();
-    if (std::wstring_view(args).starts_with(L"--updated ")) {
+    if (updated) {
         tray.uFlags = NIF_INFO;
         tray.dwInfoFlags = NIIF_INFO;
         wcscpy_s(tray.szInfoTitle, L"WinStartPlus");
@@ -261,9 +348,39 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    // 退出或自更新时给 UI 线程留出撤销事件和控件的时间；宿主无响应时不阻塞退出。
+    if (detached)
+        WaitForSingleObject(detached.get(), 750);
+    inUse.reset();
+    bool restart = plusmenu::update::restarting();
+    bool pending = plusmenu::dllcache::cleanup(dir);
+    if (restart || (pending && exitAndClean)) {
+        const bool released = releaseStartHost();
+        pending = plusmenu::dllcache::cleanup(dir);
+        // 其他会话仍可能占用磁盘文件。仅本会话的宿主影响新版加载。
+        if (restart && !released) {
+            restart = false;
+            const bool restored =
+                plusmenu::update::restore(plusmenu::update::executable(), plusmenu::update::previous());
+            MessageBoxW(
+                nullptr,
+                restored
+                    ? tr(L"无法释放旧版组件，已恢复旧版。请重新登录后再试。",
+                         L"Could not release the old component. Previous version restored. Sign in again.")
+                    : tr(L"无法释放旧版组件，回滚失败。请检查程序目录中的备份。",
+                         L"Cleanup and rollback failed. Check the backup in the app folder."),
+                L"WinStartPlus", MB_ICONERROR);
+        } else if (!restart && pending)
+            MessageBoxW(nullptr,
+                        tr(L"部分组件仍被占用或无法删除。请注销后重新登录再清理。",
+                           L"Some components could not be removed. Sign out and back in before retrying."),
+                        L"WinStartPlus", MB_OK | MB_ICONWARNING);
+    }
+    if (pending && !preview && !plusmenu::startup::enabled())
+        plusmenu::startup::scheduleCacheCleanup();
     CoUninitialize();
     CloseHandle(instance);
-    if (plusmenu::update::restarting())
+    if (restart)
         plusmenu::update::restart();
     return 0;
 } catch (...) {

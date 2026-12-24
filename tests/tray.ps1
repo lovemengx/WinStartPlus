@@ -1,3 +1,4 @@
+param([switch]$ExitAndClean)
 . "$PSScriptRoot\menu-input.ps1"
 Add-Type @'
 using System;
@@ -25,7 +26,7 @@ function Invoke-TrayItem([int]$index,[bool]$checked) {
     $menu=[TrayTest]::SendMessage($popup,0x1e1,0,0)
     $rect=[TrayTest+Rect]::new()
     Assert-Menu ([TrayTest]::GetMenuItemCount($menu) -eq 2) 'Expected exactly two commands'
-    $names='登录时启动','退出'
+    $names='登录时启动','退出并清理'
     foreach($i in 0,1){
         $label=[Text.StringBuilder]::new(64)
         [void][TrayTest]::GetMenuString($menu,$i,$label,64,0x400)
@@ -63,14 +64,32 @@ $state=(Get-ItemProperty $approval -ErrorAction SilentlyContinue).WinStartPlus
 Assert-Menu (!$state -or $state[0] -notin 3,7) 'Startup disabled in Windows'
 $original=(Get-FileHash $layoutFile).Hash
 Test-Brand $true
+if($ExitAndClean){
+    $cache=Split-Path $layoutFile
+    $loaded=@((Get-Process -Id $owner).Modules | Where-Object FileName -like "$cache\WinStartPlus-*.dll" | ForEach-Object FileName)
+    Assert-Menu ($loaded.Count -gt 0) 'No loaded UI DLL'
+    $app=Get-MenuProcess
+    Invoke-TrayItem 1 $enabled
+    Assert-Menu ($app.WaitForExit(6000)) 'Cleanup timed out'
+    foreach($module in $loaded){
+        Assert-Menu (!(Test-Path -LiteralPath $module)) 'Loaded DLL still present'
+    }
+    Assert-Menu ($original -eq (Get-FileHash $layoutFile).Hash) 'Layout changed'
+    Assert-Menu ((Get-StartupCommand) -ceq $initial) 'Login setting changed'
+    Write-Host 'PASS tray exit and cleanup'
+    return
+}
 try {
     foreach($checked in $enabled,(!$enabled)){
         Invoke-TrayItem 0 $checked
         if($checked){Assert-Menu ($null -eq (Get-StartupCommand)) 'Startup still registered'}
         else{Assert-Menu ((Get-StartupCommand) -ceq $command) 'Wrong startup command'}
     }
-    Invoke-TrayItem 1 $enabled
+    $app=Get-MenuProcess
+    Start-Process $exe -ArgumentList '--exit' -WindowStyle Hidden -Wait
+    Assert-Menu ($app.WaitForExit(6000)) 'Exit timed out'
     Assert-Menu (![StartWindow]::IsWindowVisible($controller) -and !(Get-MenuProcess)) 'Exit failed'
+    Assert-Menu ([bool](Get-Process -Id $owner -ErrorAction Ignore)) 'Ordinary exit restarted Start'
     Test-Brand $false
 } finally {
     $current=Get-StartupCommand

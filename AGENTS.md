@@ -14,18 +14,20 @@ Keep contributor instructions in `AGENTS.md` and add setup and usage instruction
 
 Use PowerShell 7 and Visual Studio 2022 or later with the x64 C++ desktop workload, MSVC and Windows SDK 10.0.26100.0. Set VSINSTALLDIR if discovery fails. Run from the repository root.
 
-- `.\build.ps1 -Test` runs layout, persistence, isolated login startup and offline update tests.
+- `.\build.ps1 -Test` runs layout, persistence, DLL cache cleanup, isolated login startup and offline update tests.
 - `.\build.ps1` builds the bundled `dist\WinStartPlus.exe`.
 - `.\dist\WinStartPlus.exe --preview` activates in-memory demo groups on the current desktop. Use a test account for UI tests.
 - `.\tests\window.ps1 -Show -Capture` opens Start, captures the visible menu to `build\start.png` and dismisses it. The script expects a Chinese desktop with a primary display at 100% scaling.
 - `.\tests\window.ps1 -Cycles 3` checks that the menu opens with the version label and closes correctly. For the longer interactive run, reserve the desktop and use `-Cycles 100`.
 - `.\build.ps1 -Probe` builds and runs an optional one-shot XAML inspection of the Chinese Start menu. It records element geometry and local app identifiers in the ignored build directory. Run it only on a test desktop with Start already initialized.
+- `.\dist\WinStartPlus.exe --cleanup-dlls` performs a single cleanup of unused UI DLLs for the current user and exits without attaching to Start. See `tests/manual-checks.md` for verification.
 - `.\dist\WinStartPlus.exe --exit` disables the enhancement. Verify the version label disappears and previous Start dimensions and pins return.
 
 Desktop regression uses PowerShell 7, UI Automation, System.Drawing, WinForms and the Windows Export-StartLayout cmdlet. Reserve a Chinese Windows 11 test account on a single 100% primary display with at least 850×1032 usable pixels. Run the project EXE first, save a regular menu size and close Start. Keep test output under build/ private.
 
 - `.\tests\performance.ps1 -Cycles 12` measures opening frames after one warm-up with a normal-width panel.
-- `.\tests\tray.ps1` checks both tray commands on the Chinese test desktop and exits the app. Begin with enhancement active, a normal-width menu closed, a saved layout and no Windows startup block. The Run entry must be absent or point to the test EXE. The test restores the initial startup preference.
+- `.\tests\tray.ps1` checks both tray labels, login toggle and command-line exit on the Chinese test desktop and exits the app. Begin with enhancement active, a normal-width menu closed, a saved layout and no Windows startup block. The Run entry must be absent or point to the test EXE. The test restores the initial startup preference.
+- `.\tests\tray.ps1 -ExitAndClean` uses the same prerequisites and explicitly selects cleanup. It may restart the current session’s Start host. Verify DLL removal and unchanged layout and startup preference.
 - `.\tests\system.ps1 -Scenario All -Repeats 2` checks the saved dimensions during the opening animation and runs continuous drag and resize, edges, first group, resize, groups and appearance. Use `.\tests\system.ps1 -Scenario Stress -Repeats 5` for five continuous passes. Requires 15–40 loose or grouped pins without folders. The script restarts the program and temporarily replaces its layout. Do not touch the pointer during the run.
 - `.\tests\system.ps1 -Scenario Folders -AllowPinChanges` is separate. It requires exactly 27 app pins, no folders, and a disposable test account. Windows folder changes are real. Check the resulting order even on failure. Never use the local JSON backup to restore Windows pins.
 - `tests/menu-input.ps1` is a helper for these scripts. See tests/manual-checks.md for expected results and recovery.

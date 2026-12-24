@@ -28,6 +28,11 @@ void testStartup() {
     assert(!enabled(root));
     assert(RegGetValueW(root, runPath, L"WinStartPlus", RRF_RT_ANY, nullptr, nullptr, nullptr) ==
            ERROR_FILE_NOT_FOUND);
+    assert(scheduleCacheCleanup(root) == ERROR_SUCCESS);
+    size = sizeof(command);
+    assert(RegGetValueW(root, L"Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
+                        L"WinStartPlus.Cleanup", RRF_RT_REG_SZ, nullptr, command, &size) == ERROR_SUCCESS);
+    assert(command == launchCommand() + L" --cleanup-dlls" && !enabled(root));
     RegCloseKey(root);
     assert(RegDeleteTreeW(HKEY_CURRENT_USER, path.c_str()) == ERROR_SUCCESS);
 }

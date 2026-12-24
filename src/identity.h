@@ -21,6 +21,9 @@ inline bool isStartHost(DWORD pid) {
     return ok && !_wcsicmp(path, expected.c_str()) && ProcessIdToSessionId(pid, &a) &&
            ProcessIdToSessionId(GetCurrentProcessId(), &b) && a == b;
 }
+inline std::wstring teardownEventName(HWND controller) {
+    return L"Local\\WinStartPlus.Teardown." + std::to_wstring(reinterpret_cast<UINT_PTR>(controller));
+}
 inline constexpr wchar_t controllerClass[] = L"WinStartPlus.Controller.b27e96dc";
 inline constexpr UINT notifyStatus = WM_APP + 27;
 inline constexpr UINT notifyTray = WM_APP + 28;
