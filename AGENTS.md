@@ -45,6 +45,16 @@ Use spaces for indentation in Markdown and align continuation lines with the lis
 
 Keep the version in `src/version.h`. Test update installation in a separate writable directory under `build/`. Use C++ assertions for model tests. Include a regression test with each bug fix when practical. Record the steps and expected results for manual verification. Do not commit user screenshots, app identifiers, exported layouts or local diagnostics.
 
+## GitHub Releases
+
+For every GitHub Release, including prereleases, update `README.md` as part of the release.
+
+- Match the displayed release version to the Git tag and `src/version.h`.
+- Update both the download link text and the URL to point to that release's `WinStartPlus.exe` asset.
+- Replace the “本次更新” heading and list with the new version and its release notes.
+
+After publishing, verify that the download link works and that the README on GitHub matches the published release.
+
 ## Commits and Pull Requests
 
 No Git history is available to establish a commit style. Use short, imperative subjects such as `Document local setup`. Keep each commit focused on one change.
