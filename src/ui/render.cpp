@@ -17,6 +17,11 @@ void Session::layout() {
     slots.clear();
     plan = {};
     closeEditor(true);
+    // 拖放和改名回调使用原分组下标，等操作结束后再清理并重建布局。
+    if (state.pruneEmptyGroups()) {
+        pendingEdit = -1;
+        saveState();
+    }
     rows.clear();
     editors.clear();
     overlay.Children().Clear();

@@ -307,6 +307,31 @@ int main() {
     assert(firstRun.creationBand(1, 136) == std::make_pair(128, 168));
     firstRun.remove(0);
     assert(firstRun.creationBand(0, 4) == std::make_pair(0, 36));
+    Layout cleanup;
+    cleanup.reconcile({L"A", L"B"});
+    cleanup.add(L"Named");
+    assert(cleanup.split(L"A", 0));
+    assert(!cleanup.pruneEmptyGroups()); // An unnamed group with a tile and a named empty group.
+    cleanup.move(L"A", 1, 0);
+    assert(cleanup.pruneEmptyGroups());
+    assert(cleanup.groupCount() == 1 && cleanup.groups[0].title == L"Named" &&
+           cleanup.groups[0].items == std::vector<Key>{L"A"});
+    cleanup.move(L"A", cleanup.groupCount(), 0);
+    assert(!cleanup.pruneEmptyGroups());
+    cleanup.groups[0].title.clear();
+    assert(cleanup.pruneEmptyGroups() && !cleanup.groupCount());
+    assert(cleanup.groups.back().items == std::vector<Key>({L"A", L"B"}));
+    assert(cleanup.split(L"A", 0) && cleanup.split(L"A", 1));
+    assert(cleanup.pruneEmptyGroups() && cleanup.groupCount() == 1);
+    assert(cleanup.reconcile({}));
+    cleanup.add(L"  \t");
+    cleanup.groups[0].collapsed = true;
+    save(cleanup, file);
+    auto legacyEmpty = load(file);
+    assert(legacyEmpty.pruneEmptyGroups() && !legacyEmpty.groupCount());
+    assert(legacyEmpty.groups.back().unassigned && !legacyEmpty.pruneEmptyGroups());
+    save(legacyEmpty, file);
+    assert(load(file).groupCount() == 0);
     Layout custom;
     custom.reconcile({L"A", L"B", L"C", L"D"});
     assert(custom.split(L"A", 0) && custom.split(L"B", 0));

@@ -163,11 +163,16 @@ function Test-FirstGroup {
     Assert-Menu ($first[1].ungrouped -and $first[1].items.Count -eq ($items.Count-1)) 'Unexpected loose pins'
     Close-Menu
     Stop-TestApp
-    $fixture.groups=@(@{name='';items=$items;ungrouped=$true;collapsed=$false})
+    # 旧布局里的无名空组应自动清除，保留未分组区，不重新创建默认组。
+    $fixture.groups=@(
+        @{name='';items=@();ungrouped=$false;collapsed=$true}
+        @{name='';items=$items;ungrouped=$true;collapsed=$false}
+    )
     $fixture|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $layoutFile -Encoding utf8NoBOM
     Start-TestApp
     Open-Menu
-    Assert-Menu ((Read-MenuLayout).groups.Count -eq 1) 'Existing ungrouped layout was reset'
+    $remaining=(Read-MenuLayout).groups
+    Assert-Menu ($remaining.Count -eq 1 -and $remaining[0].ungrouped -and $remaining[0].items.Count -eq $items.Count) 'Empty group cleanup failed'
     for($n=0;$n -lt 2;$n++){
         $targetY=if($n -eq 0){116}else{128}
         Invoke-MenuDrag 72 168 72 $targetY 18 13 290
