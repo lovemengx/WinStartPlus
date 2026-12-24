@@ -49,6 +49,7 @@ class Session : public std::enable_shared_from_this<Session> {
     GridView mutedGrid{nullptr};
     Key adminPress;
     void restoreClick();
+    FE adminBadge() const;
 
     // 系统固定项与本地布局的对应关系
     std::vector<FE> containers;

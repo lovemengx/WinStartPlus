@@ -29,6 +29,23 @@ static fire_and_forget launchAdmin(Key key) {
         L"WinStartPlus", MB_OK | MB_ICONWARNING);
 }
 
+// 复用同一枚矢量盾牌，原生磁贴和拖动预览按相同的尺寸绘制。
+FE Session::adminBadge() const {
+    auto badge = Markup::XamlReader::Load(LR"(
+        <Viewbox xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+          <Canvas Width="16" Height="16">
+            <Path Stroke="{ThemeResource SystemControlForegroundBaseHighBrush}" Opacity="0.42"
+                  StrokeThickness="1.75" StrokeLineJoin="Round"
+                  Data="M8,1 Q11,2.6 14,3 V7 Q14,12 8,15 Q2,12 2,7 V3 Q5,2.6 8,1 Z"/>
+          </Canvas>
+        </Viewbox>)")
+                     .as<FE>();
+    badge.IsHitTestVisible(false);
+    badge.Width(state.adminBadgeSize());
+    badge.Height(state.adminBadgeSize());
+    return badge;
+}
+
 void Session::restoreClick() {
     adminPress.clear();
     if (auto grid = std::exchange(mutedGrid, nullptr))
@@ -47,6 +64,26 @@ void Session::watchAppClicks(const GridView& grid, const FE& cell) {
         content = find(cell, L"Root");
     if (!content)
         return;
+    if (state.runAsAdmin.contains(key)) {
+        auto host = content.try_as<Grid>();
+        if (!host)
+            host = find(cell, L"Root").try_as<Grid>();
+        if (host) {
+            auto badge = adminBadge();
+            span(badge);
+            badge.HorizontalAlignment(HorizontalAlignment::Right);
+            badge.VerticalAlignment(VerticalAlignment::Bottom);
+            badge.Margin({0, 0, 1, 1});
+            auto& changes = inFolder ? folder : cells;
+            changes.append(host, badge);
+            if (state.showLabels || inFolder) {
+                auto caption = find(cell, L"DisplayNameAndDownloadIconContainer");
+                changes.w(caption, state.labelWidth(true));
+                if (auto label = find(cell, L"DisplayName"))
+                    changes.put(label, FE::MaxWidthProperty(), box_value(double(state.labelWidth(true))));
+            }
+        }
+    }
     auto press = content.PointerPressed(
         auto_revoke, handler([key, grid, cell, inFolder](Session& s, auto, PointerRoutedEventArgs e) {
             auto buttons = e.GetCurrentPoint(grid).Properties();

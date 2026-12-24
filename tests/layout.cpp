@@ -222,6 +222,10 @@ int main() {
                 sizing.showLabels = text;
                 assert(sizing.tile() == tile && sizing.iconSize() <= icon);
                 assert(sizing.iconTop() >= 4);
+                assert(sizing.labelWidth(false) == tile - 2 * sizing.labelInset());
+                assert(sizing.adminBadgeSize() >= 7 && sizing.adminBadgeSize() <= 11);
+                assert(sizing.labelWidth(true) >= 20);
+                assert(sizing.labelInset() + sizing.labelWidth(true) < tile - sizing.adminBadgeSize() - 1);
                 auto larger = sizing;
                 larger.tileSize++;
                 assert(larger.iconSize() >= sizing.iconSize());

@@ -59,6 +59,12 @@ struct Layout {
     int labelBottom() const {
         return compactLabel() ? 1 : 4;
     }
+    double adminBadgeSize() const {
+        return std::clamp((tile() + 3) / 6, 7, 11);
+    }
+    double labelWidth(bool admin) const {
+        return tile() - labelInset() - (admin ? adminBadgeSize() + 3 : labelInset());
+    }
     int iconLimit() const {
         return std::clamp(tile() - (showLabels ? 28 : 8), minIcon, maxIcon);
     }

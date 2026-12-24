@@ -77,6 +77,7 @@ void Session::beginDragSurface(bool snapshot) {
             tile.Children().Append(FolderPreviews::snapshot(state, logos));
         } else if (auto img = find(cell, L"Logo").try_as<Image>())
             copyImage(img, x, y, n);
+        bool admin = state.runAsAdmin.contains(key);
         if (state.showLabels)
             if (auto labelText = find(cell, L"DisplayName").try_as<TextBlock>()) {
                 TextBlock caption;
@@ -84,12 +85,19 @@ void Session::beginDragSurface(bool snapshot) {
                 caption.FontSize(labelText.FontSize());
                 caption.Foreground(labelText.Foreground());
                 caption.TextAlignment(TextAlignment::Center);
-                caption.Width(extent - 2 * state.labelInset());
+                caption.Width(state.labelWidth(admin));
                 caption.TextTrimming(TextTrimming::CharacterEllipsis);
                 Canvas::SetLeft(caption, state.labelInset());
                 Canvas::SetTop(caption, extent - state.labelHeight());
                 tile.Children().Append(caption);
             }
+        if (admin) {
+            auto badge = adminBadge();
+            double corner = extent - state.adminBadgeSize() - 1;
+            Canvas::SetLeft(badge, corner);
+            Canvas::SetTop(badge, corner);
+            tile.Children().Append(badge);
+        }
         Canvas::SetLeft(tile, slots.at(key).X);
         Canvas::SetTop(tile, slots.at(key).Y);
         TranslateTransform offset;

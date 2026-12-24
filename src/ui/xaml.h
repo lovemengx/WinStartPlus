@@ -84,6 +84,11 @@ struct Changes {
         Inspectable before, value;
     };
     std::vector<Change> changes;
+    std::vector<std::pair<Panel, UIElement>> additions;
+    void append(const Panel& host, const UIElement& child) {
+        additions.emplace_back(host, child);
+        host.Children().Append(child);
+    }
     void put(const DependencyObject& e, const DependencyProperty& p, const Inspectable& v) {
         if (!e)
             return;
@@ -104,6 +109,12 @@ struct Changes {
             put(e, UIElement::VisibilityProperty(), box_value(Visibility::Collapsed));
     }
     void restore() noexcept {
+        for (auto& [host, child] : additions)
+            try {
+                removeChild(host, child);
+            } catch (...) {
+            }
+        additions.clear();
         for (auto i = changes.rbegin(); i != changes.rend(); ++i)
             try {
                 if (i->before == DependencyProperty::UnsetValue())
