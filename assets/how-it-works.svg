@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="967" viewBox="0 0 1080 967" role="img" aria-labelledby="title desc">
+  <title id="title">WinStartPlus 从托盘进程连接 Windows 开始菜单并重新排列固定项</title>
+  <desc id="desc">沿中列从上往下读。托盘程序加载界面 DLL，宿主 UI 线程创建会话、同步固定列表、合并用户布局并更新原生控件。两侧为各步骤使用的文件和数据。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10Z" fill="#526b87"/>
+    </marker>
+    <style>
+      text {font-family:"Segoe UI","Microsoft YaHei",sans-serif;fill:#142d49;text-anchor:middle}
+      .section {font-size:21px;font-weight:700;text-anchor:start}
+      .heading {font-size:21px;font-weight:600}
+      .file {font-family:Consolas,"Liberation Mono",monospace;font-size:16px;fill:#275279}
+      .note {font-size:17px;fill:#35536e}
+      .flow {stroke:#526b87;stroke-width:2.4;fill:none;marker-end:url(#arrow)}
+      .both {marker-start:url(#arrow)}
+      .side {fill:white;stroke:#bfd1e2}
+      .main {fill:#d9ebff;stroke:#5693d9}
+      .store {fill:#fff5df;stroke:#e6b754}
+    </style>
+  </defs>
+  <rect width="1080" height="967" rx="18" fill="#f6f9fc"/>
+  <rect width="1080" height="215" rx="18" fill="#e7effb"/>
+  <text class="section" x="26" y="37">WinStartPlus.exe　托盘进程</text>
+  <text class="section" x="26" y="267">StartMenuExperienceHost.exe　开始菜单宿主</text>
+  <g transform="translate(179 60)">
+    <rect class="side" x="-158" width="316" height="126" rx="12"/>
+    <text class="heading" y="34">登录时启动</text>
+    <text class="file" y="69">platform/startup.h</text>
+    <text class="note" y="102">读写当前用户的启动设置</text>
+  </g>
+  <g transform="translate(540 60)">
+    <rect class="main" x="-158" width="316" height="126" rx="12"/>
+    <text class="heading" y="34">① 启动并监测宿主</text>
+    <text class="file" y="69">main.cpp  ·  identity.h</text>
+    <text class="note" y="102">释放内嵌 DLL，检查宿主身份</text>
+  </g>
+  <g transform="translate(901 60)">
+    <rect class="side" x="-158" width="316" height="126" rx="12"/>
+    <text class="heading" y="34">检查更新与安装</text>
+    <text class="file" y="69">update/controller.cpp</text>
+    <text class="note" y="102">GitHub Releases → 下载与重启</text>
+  </g>
+  <g transform="translate(179 302)">
+    <rect class="side" x="-158" width="316" height="126" rx="12"/>
+    <text class="heading" y="34">Windows 原生固定区</text>
+    <text class="file" y="69">PinnedList</text>
+    <text class="note" y="102">系统维护固定项和文件夹成员</text>
+  </g>
+  <g transform="translate(540 302)">
+    <rect class="main" x="-158" width="316" height="126" rx="12"/>
+    <text class="heading" y="34">② 找到列表，创建会话</text>
+    <text class="file" y="69">ui/entry.cpp  ·  ui/session.cpp</text>
+    <text class="note" y="102">切回宿主 UI 线程，注册事件</text>
+  </g>
+  <g transform="translate(901 302)">
+    <rect class="side" x="-158" width="316" height="126" rx="12"/>
+    <text class="heading" y="34">退出时恢复原生界面</text>
+    <text class="file" y="69">ui/session.cpp  ·  ui/xaml.h</text>
+    <text class="note" y="102">解除事件，恢复控件属性</text>
+  </g>
+  <g transform="translate(179 470)">
+    <rect class="side" x="-158" width="316" height="126" rx="12"/>
+    <text class="heading" y="34">采集固定项快照</text>
+    <text class="file" y="69">ui/pin-snapshot.h</text>
+    <text class="note" y="102">读取标识、容器和文件夹模型</text>
+  </g>
+  <g transform="translate(540 470)">
+    <rect class="main" x="-158" width="316" height="126" rx="12"/>
+    <text class="heading" y="34">③ 同步固定项</text>
+    <text class="file" y="69">ui/synchronization.cpp</text>
+    <text class="note" y="102">等待列表稳定，再合并变更</text>
+  </g>
+  <g transform="translate(901 470)">
+    <rect class="side" x="-158" width="316" height="126" rx="12"/>
+    <text class="heading" y="34">判断列表是否稳定</text>
+    <text class="file" y="69">core/pin-sync.h</text>
+    <text class="note" y="102">过滤缩放和拖放中的临时变化</text>
+  </g>
+  <g transform="translate(179 638)">
+    <rect class="side" x="-158" width="316" height="126" rx="12"/>
+    <text class="heading" y="34">分组、拖放与缩放</text>
+    <text class="file" y="69">ui/groups.cpp  ·  ui/drop.cpp</text>
+    <text class="file" y="102">ui/resize.cpp  ·  core/panel.h</text>
+  </g>
+  <g transform="translate(540 638)">
+    <rect class="main" x="-158" width="316" height="126" rx="12"/>
+    <text class="heading" y="34">④ 合并分组，计算坐标</text>
+    <text class="file" y="69">core/layout.h  ·  core/grid.h</text>
+    <text class="note" y="102">按可用宽度换行，计算落点</text>
+  </g>
+  <g transform="translate(901 638)">
+    <rect class="store" x="-158" width="316" height="126" rx="12"/>
+    <text class="heading" y="34">读取和保存布局</text>
+    <text class="file" y="69">storage/settings.h</text>
+    <text class="file" y="102">layout.json</text>
+  </g>
+  <g transform="translate(179 806)">
+    <rect class="side" x="-158" width="316" height="126" rx="12"/>
+    <text class="heading" y="34">磁贴样式和动画</text>
+    <text class="file" y="69">ui/tiles.cpp</text>
+    <text class="file" y="102">ui/reorder-motion.h</text>
+  </g>
+  <g transform="translate(540 806)">
+    <rect class="main" x="-158" width="316" height="126" rx="12"/>
+    <text class="heading" y="34">⑤ 重新排列原生控件</text>
+    <text class="file" y="69">ui/render.cpp</text>
+    <text class="note" y="102">定位磁贴，叠加标题和拖放区域</text>
+  </g>
+  <g transform="translate(901 806)">
+    <rect class="side" x="-158" width="316" height="126" rx="12"/>
+    <text class="heading" y="34">文件夹九宫格</text>
+    <text class="file" y="69">ui/folder-previews.h</text>
+    <text class="note" y="102">根据系统成员生成预览</text>
+  </g>
+  <path class="flow" d="M540 186V299"/>
+  <path class="flow" d="M540 428V467"/>
+  <path class="flow" d="M540 596V635"/>
+  <path class="flow" d="M540 764V803"/>
+  <path class="flow" d="M382 123h-42"/>
+  <path class="flow" d="M698 123h42"/>
+  <path class="flow" d="M337 365h42"/>
+  <path class="flow" d="M698 365h42"/>
+  <path class="flow" d="M337 533h42"/>
+  <path class="flow" d="M698 533h42"/>
+  <path class="flow" d="M337 701h42"/>
+  <path class="flow both" d="M701 701h39"/>
+  <path class="flow" d="M382 869h-42"/>
+  <path class="flow" d="M698 869h42"/>
+  <path class="flow" d="M179 428V467"/>
+  <text class="note" x="732" y="244">通过 XAML 诊断接口加载界面 DLL</text>
+</svg>
