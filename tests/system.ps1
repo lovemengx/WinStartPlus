@@ -154,12 +154,23 @@ function Test-FirstGroup {
     Close-Menu
     Stop-TestApp
     $fixture=Read-MenuLayout
+    # 移开上一步创建的临时布局，验证首次启动和已有空分组布局的区别。
+    Move-Item -LiteralPath $layoutFile -Destination "$backup\before-first-use.json"
+    Start-TestApp
+    Open-Menu
+    $first=(Read-MenuLayout).groups
+    Assert-Menu ($first.Count -eq 2 -and $first[0].name -eq '默认分组' -and $first[0].items.Count -eq 1) 'Missing default group'
+    Assert-Menu ($first[1].ungrouped -and $first[1].items.Count -eq ($items.Count-1)) 'Unexpected loose pins'
+    Close-Menu
+    Stop-TestApp
     $fixture.groups=@(@{name='';items=$items;ungrouped=$true;collapsed=$false})
     $fixture|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $layoutFile -Encoding utf8NoBOM
     Start-TestApp
     Open-Menu
+    Assert-Menu ((Read-MenuLayout).groups.Count -eq 1) 'Existing ungrouped layout was reset'
     for($n=0;$n -lt 2;$n++){
-        Invoke-MenuDrag 72 152 72 116 18 13 290
+        $targetY=if($n -eq 0){116}else{128}
+        Invoke-MenuDrag 72 168 72 $targetY 18 13 290
         $g=(Read-MenuLayout).groups
         Assert-Menu ($g.Count -eq 2 -and $g[0].items.Count -eq 1 -and !$g[0].ungrouped) 'First group missing'
         Invoke-MenuClick 625 124

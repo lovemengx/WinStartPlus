@@ -21,7 +21,9 @@ void Session::begin(GridView grid) {
     wchar_t file[32768]{};
     GetModuleFileNameW(module, file, 32768);
     path = fs::path(file).parent_path() / (preview ? L"preview.json" : L"layout.json");
-    if (!preview)
+    // 已有布局即使没有普通分组，也可能是用户主动删除了最后一组。
+    firstRun = !preview && !fs::exists(path);
+    if (!preview && !firstRun)
         state = load(path);
     auto root = FE(list);
     while (root && root.Name() != L"FrameRoot")

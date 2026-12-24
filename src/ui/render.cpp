@@ -54,11 +54,28 @@ void Session::layout() {
             divider.IsHitTestVisible(false);
             Border line;
             line.Height(1);
-            line.VerticalAlignment(VerticalAlignment::Center);
+            line.VerticalAlignment(VerticalAlignment::Top);
+            line.Margin({0, 4, 0, 0});
             line.Background(SolidColorBrush(tileTheme == ElementTheme::Dark ? Windows::UI::Colors::White()
                                                                             : Windows::UI::Colors::Black()));
             line.Opacity(.24);
             divider.Children().Append(line);
+            TextBlock hint;
+            hint.Name(L"WinStartPlusGroupHint");
+            hint.FontSize(12);
+            hint.Opacity(.72);
+            hint.Margin({0, 9, 0, 0});
+            hint.VerticalAlignment(VerticalAlignment::Top);
+            hint.TextAlignment(TextAlignment::Left);
+            hint.TextTrimming(TextTrimming::CharacterEllipsis);
+            if (width < 136)
+                hint.Text(tr(L"向上拖动", L"Drag up"));
+            else if (!state.groupCount() || width < 320)
+                hint.Text(tr(L"拖到分隔线新建分组", L"Drag to the line to create a group"));
+            else
+                hint.Text(tr(L"将下方图标拖入上方分组，或拖到分隔线上新建分组",
+                             L"Drag icons up to join a group, or onto the line to create one."));
+            divider.Children().Append(hint);
             Canvas::SetTop(divider, y);
             overlay.Children().Append(divider);
         } else {

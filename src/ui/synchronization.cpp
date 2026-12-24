@@ -146,6 +146,10 @@ bool Session::synchronizePins() {
         ids = keys;
         bool recent = GetTickCount64() - mergeTime < 4000;
         bool changed = recent ? state.reconcile(ids, mergeTarget, mergeSource) : state.reconcile(ids);
+        if (firstRun && !ids.empty()) {
+            firstRun = false;
+            changed |= state.createDefaultGroup(tr(L"默认分组", L"Default group"));
+        }
         if (preview && state.groups.size() == 1 && ids.size() >= 5) {
             state.add(L"办公软件");
             state.add(L"常用工具");

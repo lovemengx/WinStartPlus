@@ -74,11 +74,15 @@ void testDropTargets() {
         layout.reconcile({L"A", L"B", L"C", L"D"});
         const GridPlan first(layout, 1);
         assert(first.hitTest(layout, 1, 1, 12).kind == DropKind::NewGroup);
-        assert(first.hitTest(layout, 1, tile / 2, 20).kind == DropKind::NativeFolder);
+        assert(first.hitTest(layout, 1, tile / 2, 35).kind == DropKind::NewGroup);
+        assert(first.hitTest(layout, 1, tile / 2, 36).kind == DropKind::NativeFolder);
         layout.split(L"A", 0);
         layout.move(L"B", 0, 1);
         layout.split(L"C", 1);
         const GridPlan full(layout, 2);
+        auto hint = full.hitTest(layout, 2, tile / 2, full.starts.back() + 20);
+        assert(hint.kind == DropKind::NewGroup && hint.group == layout.groupCount());
+        assert(full.hitTest(layout, 2, tile / 2, full.starts.back() + 32).kind == DropKind::NativeFolder);
         int y = full.starts[0] + Layout::headingHeight + tile / 2;
         assert(full.hitTest(layout, 2, 0, y).gap == 0);
         assert(full.hitTest(layout, 2, tile / 2, y).kind == DropKind::NativeFolder);

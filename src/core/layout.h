@@ -77,15 +77,15 @@ struct Layout {
         return columnsForList(width - 64);
     }
     static int headerHeight(const Group& g) {
-        return g.unassigned ? (g.items.empty() ? 0 : 16) : headingHeight;
+        return g.unassigned && g.items.empty() ? 0 : headingHeight;
     }
-    // Shared by XAML drop targets and the mouse-release fallback. On first
-    // use the divider is the only seam, even when tiles fill the viewport.
+    // XAML 热区和松手兜底使用相同的分组边界。
     std::pair<int, int> creationBand(size_t index, int top) const {
+        // 分隔线及下方提示共用新建分组热区，第一排图标从热区下沿开始。
+        if (index == groupCount() && !groups.back().items.empty())
+            return {index ? top - 8 : 0, top + headerHeight(groups.back())};
         if (index > 0)
             return {top - 8, top + 8};
-        if (groupCount() == 0 && !groups.back().items.empty())
-            return {0, top + headerHeight(groups.back())};
         return {0, 0};
     }
     int groupHeight(const Group& g, int cols) const {
@@ -167,6 +167,16 @@ struct Layout {
     }
     void add(std::wstring title) {
         groups.insert(groups.begin() + groupCount(), Group{std::move(title), false, {}});
+    }
+    bool createDefaultGroup(std::wstring title) {
+        const auto& loose = groups.back().items;
+        if (groupCount() || loose.empty())
+            return false;
+        auto first = std::find_if_not(loose.begin(), loose.end(), isFolder);
+        Key key = first == loose.end() ? loose.front() : *first;
+        add(std::move(title));
+        move(std::move(key), 0, 0);
+        return true;
     }
     bool split(Key key, size_t gap) {
         for (auto& src : groups) {

@@ -66,7 +66,7 @@ void testResize(const wchar_t* file) {
                         assert(cell.left + cell.width <= width - Layout::panelInset &&
                                cell.top + cell.height <= bottom);
                         assert(cell.left == (j % cols) * (tile + 2));
-                        assert(cell.top == top + (group.unassigned ? 16 : 32) + j / cols * (tile + 4));
+                        assert(cell.top == top + Layout::headingHeight + j / cols * (tile + 4));
                     }
                 top = bottom;
             }
@@ -257,20 +257,36 @@ int main() {
     assert(copy.groups.front().title == L"收藏" && copy.groups.front().collapsed &&
            copy.groups.back().items == l.groups.back().items);
     assert(copy.screens.at(L"screen").height == 532);
+    Layout seeded;
+    assert(!seeded.createDefaultGroup(L"默认分组"));
+    seeded.reconcile({L"folder@1", L"A", L"B"});
+    assert(seeded.createDefaultGroup(L"默认分组"));
+    assert(!seeded.createDefaultGroup(L"默认分组"));
+    assert(seeded.groupCount() == 1 && seeded.groups[0].title == L"默认分组");
+    assert(seeded.groups[0].items == std::vector<Key>{L"A"});
+    assert(seeded.groups.back().items == std::vector<Key>({L"folder@1", L"B"}));
+    save(seeded, file);
+    auto restored = load(file);
+    assert(!restored.reconcile({L"folder@1", L"A", L"B"}));
+    assert(restored.groups[0].items == seeded.groups[0].items);
+    Layout single;
+    single.reconcile({L"A"});
+    assert(single.createDefaultGroup(L"Default group"));
+    assert(single.groups.back().items.empty() && Layout::headerHeight(single.groups.back()) == 0);
     Layout firstRun;
     assert(firstRun.creationBand(0, 4) == std::make_pair(0, 0));
     firstRun.reconcile({L"A", L"B"});
     auto [begin, end] = firstRun.creationBand(0, 4);
-    assert(begin == 0 && end == 20);
+    assert(begin == 0 && end == 36);
     assert(firstRun.split(L"A", 0));
     save(firstRun, file);
     firstRun = load(file);
     assert(firstRun.groupCount() == 1 && firstRun.groups.front().items == std::vector<Key>{L"A"});
     assert(firstRun.groups.back().items == std::vector<Key>{L"B"});
     assert(firstRun.creationBand(0, 4) == std::make_pair(0, 0));
-    assert(firstRun.creationBand(1, 136) == std::make_pair(128, 144));
+    assert(firstRun.creationBand(1, 136) == std::make_pair(128, 168));
     firstRun.remove(0);
-    assert(firstRun.creationBand(0, 4) == std::make_pair(0, 20));
+    assert(firstRun.creationBand(0, 4) == std::make_pair(0, 36));
     Layout custom;
     custom.reconcile({L"A", L"B", L"C", L"D"});
     assert(custom.split(L"A", 0) && custom.split(L"B", 0));
@@ -311,7 +327,7 @@ int main() {
             }
             assert(reopened.reconcile({L"A", L"B", L"C", L"new"}));
             assert(reopened.groups.back().items == std::vector<Key>{L"new"});
-            assert(reopened.groupHeight(reopened.groups.back(), 3) == 16 + reopened.row());
+            assert(reopened.groupHeight(reopened.groups.back(), 3) == Layout::headingHeight + reopened.row());
             reopened.move(L"new", 1, 0);
             assert(reopened.groupHeight(reopened.groups.back(), 3) == 0);
         }
@@ -331,5 +347,6 @@ int main() {
     assert(old.showLabels && old.tile() == 120 && old.iconSize() == 48);
     assert(old.groups.size() == 2 && old.groups.front().title == L"Legacy" &&
            old.groups.back().items[0] == L"2");
-    puts("App menu, updates, startup, grid, drop, resize, pin sync, migration, persistence and 100 model round trips passed");
+    puts("App menu, updates, startup, grid, drop, resize, pin sync, migration, persistence and 100 model "
+         "round trips passed");
 }

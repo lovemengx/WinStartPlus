@@ -1,4 +1,5 @@
 #include "session.h"
+#include "drag-feedback.h"
 
 namespace plusmenu::ui {
 
@@ -112,8 +113,10 @@ void Session::beginDragSurface(bool snapshot) {
                 dragVisibility.put(view.host, UIElement::AllowDropProperty(), box_value(true));
                 auto token = view.host.DragOver(handler([](Session& s, auto, DragEventArgs e) {
                     // Leave Drop unhandled so the system commits the folder membership.
-                    if (!s.drag.empty() && !Layout::isFolder(s.drag))
+                    if (!s.drag.empty() && !Layout::isFolder(s.drag)) {
+                        hideMoveBadge(e);
                         e.AcceptedOperation(DataPackageOperation::Move);
+                    }
                 }));
                 folderDragHandlers.emplace_back(view.host, token);
                 break;

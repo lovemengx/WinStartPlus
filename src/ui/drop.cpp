@@ -1,4 +1,5 @@
 #include "session.h"
+#include "drag-feedback.h"
 
 namespace plusmenu::ui {
 
@@ -18,6 +19,7 @@ void Session::newGroupZone(int x, int y, int width, int height, size_t gap, bool
     z.DragOver(handler([y, height](Session& s, auto, DragEventArgs e) {
         if (s.drag.empty())
             return;
+        hideMoveBadge(e);
         int h = std::min(height, 28);
         s.indicate(y + std::min(6, (height - h) / 2), h);
         e.AcceptedOperation(DataPackageOperation::Move);
@@ -55,6 +57,7 @@ void Session::dropZone(int x, int y, int w, int h, size_t g, size_t gap, bool bl
     Canvas::SetLeft(zone, x);
     zone.DragOver(handler([g, gap](Session& s, auto, DragEventArgs e) {
         if (!s.drag.empty() || s.dragGroup >= 0) {
+            hideMoveBadge(e);
             s.previewMove(g, gap);
             e.AcceptedOperation(DataPackageOperation::Move);
             e.Handled(true);
@@ -84,9 +87,20 @@ void Session::dropZone(int x, int y, int w, int h, size_t g, size_t gap, bool bl
 }
 
 void Session::installDrag() {
+    DragEventHandler hideBadge = handler([](Session& s, auto, DragEventArgs e) {
+        if (!s.drag.empty() || s.transition.fromFolder)
+            hideMoveBadge(e);
+    });
+    auto enter = main.DragEnter(hideBadge);
+    auto over = main.DragOver(hideBadge);
+    clean.push_back([host = main, enter, over] {
+        host.DragEnter(enter);
+        host.DragOver(over);
+    });
     DragEventHandler observe = handler([](Session& s, auto, DragEventArgs e) {
         if (s.drag.empty())
             return;
+        hideMoveBadge(e);
         auto p = e.GetPosition(s.overlay);
         s.observeCenter(s.drag, p.X, p.Y);
     });

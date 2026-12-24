@@ -19,6 +19,7 @@ class Session : public std::enable_shared_from_this<Session> {
     int phase = 0;
     int warmupTicks = 0;
     bool zonesEnabled = false;
+    bool firstRun = false;
     bool active = false, preview = false, dirty = true;
 
     // 原生控件和可回滚的属性
