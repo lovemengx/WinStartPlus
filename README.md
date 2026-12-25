@@ -60,6 +60,8 @@
 
 从 v0.5.10 或更早版本升级时，需要先手动替换一次程序。v0.5.11 起，正常启动后自动检查 [GitHub Releases](https://github.com/lovemengx/WinStartPlus/releases)，之后每小时检查一次，包括已发布的预览版。检查只请求公开的版本信息，不上传本地布局或应用列表。自动检查失败时保留上次结果，等下一轮定时检查。
 
+**更新来源（当前源码）**　检查版本和下载安装包时优先直连 GitHub。连接失败时依次尝试公共代理 `gh-proxy.com`、`gh-proxy.org`、`v4.gh-proxy.org`、`cdn.gh-proxy.org`，最后尝试 [Gitee 发布页](https://gitee.com/lovemengx/WinStartPlus/releases)。更新窗口的“数据来源”显示当前更新说明来自哪个站点，使用代理时会列出域名。下载线路可能不同。代理返回的安装包须通过 GitHub 或 Gitee 项目发布记录的 SHA-256 校验，无法核实时不会安装该代理文件。
+
 从 v0.5.16 起，右键单击托盘图标，选择“检查新版本”即可手动检查。发现新版时会直接显示更新内容，点击“立即更新”才会下载。已是最新版或检查失败时，托盘会显示通知。
 
 1. 点击开始菜单底栏的“有新版本可升级”（窄菜单中显示“有更新”），窗口会先显示上次查到的更新内容。右侧按钮显示“检查新版本”时，程序正在查询 GitHub Releases。只有发现更高版本才刷新说明，按从新到旧的顺序列出各版本的更新内容。
@@ -93,7 +95,7 @@ Windows 负责维护固定项和文件夹成员。WinStartPlus 在原生固定�
 | 拖动磁贴 | [drag-surface.cpp](src/ui/drag-surface.cpp) 计算移动预览，[reorder-motion.h](src/ui/reorder-motion.h) 播放位移动画。[drop.cpp](src/ui/drop.cpp) 在松手后提交分组变化。拖到磁贴中央时由 Windows 处理文件夹合并，随后重新同步。 |
 | 调整菜单和分组 | [resize.cpp](src/ui/resize.cpp) 按 [panel.h](src/core/panel.h) 的边界规则调整窗口。[groups.cpp](src/ui/groups.cpp) 处理改名、折叠和整组移动。两者都通过会话保存布局。 |
 | 右键与启动 | [folders.cpp](src/ui/folders.cpp) 根据 [app-menu.h](src/core/app-menu.h) 筛选和排列系统命令，加入定位目标和管理员复选框。[app-launch.cpp](src/ui/app-launch.cpp) 为已勾选的应用请求 Windows 管理员授权，普通单击沿用系统启动流程。 |
-| 检查与安装升级 | [controller.cpp](src/update/controller.cpp) 调度 [network.cpp](src/update/network.cpp) 请求 Releases，由 [releases.cpp](src/update/releases.cpp) 筛选版本和整理说明。[appearance.cpp](src/ui/appearance.cpp) 读取托盘窗口上的更新状态并显示进度。点击提醒后，宿主通知托盘进程打开 [dialog.cpp](src/update/dialog.cpp) 中的对话框。确认后由 [elevation.cpp](src/update/elevation.cpp) 检查权限，必要时启用独立的管理员进程下载与替换文件。[installer.cpp](src/update/installer.cpp) 负责校验、替换、重启和失败回滚。 |
+| 检查与安装升级 | [controller.cpp](src/update/controller.cpp) 调用 [network.cpp](src/update/network.cpp) 请求 Releases，由 [sources.cpp](src/update/sources.cpp) 选择来源并核对代理下载的文件。[releases.cpp](src/update/releases.cpp) 筛选版本和整理说明。[appearance.cpp](src/ui/appearance.cpp) 读取托盘窗口上的更新状态并显示进度。点击提醒后，宿主通知托盘进程打开 [dialog.cpp](src/update/dialog.cpp) 中的对话框。确认后由 [elevation.cpp](src/update/elevation.cpp) 检查权限，必要时启用独立的管理员进程下载与替换文件。[installer.cpp](src/update/installer.cpp) 负责校验、替换、重启和失败回滚。 |
 
 ## 构建与验证
 

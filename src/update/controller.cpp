@@ -4,6 +4,7 @@
 #include "installer.h"
 #include "elevation.h"
 #include "dialog.h"
+#include <algorithm>
 #include <future>
 #include <thread>
 #include <atomic>
@@ -179,8 +180,17 @@ static Refresh pollReview(HWND w) {
         return Refresh::Withdrawn;
     }
     const bool newer = fresh.begin()->first > offers.begin()->first;
+    // 同一版本不重绘说明。只有展示内容一致时，才把来源切换到本次成功的站点。
+    const bool retain = !newer && !std::equal(offers.begin(), offers.end(), fresh.begin(), fresh.end(),
+                                              [](const auto& a, const auto& b) {
+                                                  return a.first == b.first &&
+                                                         a.second.name == b.second.name &&
+                                                         a.second.notes == b.second.notes;
+                                              });
     offers = std::move(fresh);
     publish(w, footerUpdate::available);
+    if (retain)
+        return Refresh::Retained;
     return newer ? Refresh::Newer : Refresh::Unchanged;
 }
 static void display(HWND w) {

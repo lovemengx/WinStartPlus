@@ -6,6 +6,7 @@ enum class Refresh {
     Pending,
     Newer,
     Unchanged,
+    Retained,
     Failed,
     Withdrawn
 };

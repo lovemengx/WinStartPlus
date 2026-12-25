@@ -1,5 +1,6 @@
-#include "releases.h"
+#include "sources.h"
 #include <windows.h>
+#include <roapi.h>
 #include <winhttp.h>
 #include <bcrypt.h>
 #include <memory>
@@ -8,16 +9,19 @@
 
 namespace plusmenu::update {
 namespace {
+using namespace sources;
 using Http = std::unique_ptr<void, decltype(&WinHttpCloseHandle)>;
 void require(bool ok) {
     if (!ok)
-        throw std::runtime_error("GitHub request failed");
+        throw std::runtime_error("Update request failed");
 }
-std::string get(std::wstring url, size_t limit, const Progress& progress = {}) {
+Response get(Source source, Kind kind, std::wstring url, size_t limit, const Progress& progress = {}) {
+    const bool package = kind == Kind::Package;
+    const bool head = kind == Kind::Size;
     Http session(WinHttpOpen(L"WinStartPlus/" WSP_WIDE(WSP_VERSION_TEXT), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                              nullptr, nullptr, 0),
                  WinHttpCloseHandle);
-    require(session && WinHttpSetTimeouts(session.get(), 5000, 8000, 10000, 15000));
+    require(session && WinHttpSetTimeouts(session.get(), 3000, 4000, 5000, package ? 15000 : 6000));
     DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     require(WinHttpSetOption(session.get(), WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)) != 0);
     auto start = GetTickCount64();
@@ -26,15 +30,13 @@ std::string get(std::wstring url, size_t limit, const Progress& progress = {}) {
         auto slash = url.find(L'/', 8);
         require(slash != std::wstring::npos);
         auto host = url.substr(8, slash - 8);
-        require(progress ? (host == L"github.com" || host == L"release-assets.githubusercontent.com" ||
-                            host == L"objects.githubusercontent.com")
-                         : host == L"api.github.com");
+        require(source.allows(host, package || head));
         Http connection(WinHttpConnect(session.get(), host.c_str(), 443, 0), WinHttpCloseHandle);
         require(bool(connection));
-        Http request(WinHttpOpenRequest(connection.get(), L"GET", url.c_str() + slash, nullptr, nullptr,
-                                        nullptr,
+        Http request(WinHttpOpenRequest(connection.get(), head ? L"HEAD" : L"GET", url.c_str() + slash,
+                                        nullptr, nullptr, nullptr,
                                         WINHTTP_FLAG_SECURE | WINHTTP_FLAG_ESCAPE_DISABLE |
-                                            (progress ? 0 : WINHTTP_FLAG_REFRESH)),
+                                            (package ? 0 : WINHTTP_FLAG_REFRESH)),
                      WinHttpCloseHandle);
         require(request && WinHttpSendRequest(request.get(), nullptr, 0, nullptr, 0, 0, 0) &&
                 WinHttpReceiveResponse(request.get(), nullptr));
@@ -50,15 +52,24 @@ std::string get(std::wstring url, size_t limit, const Progress& progress = {}) {
             continue;
         }
         require(status == 200);
+        if (head) {
+            DWORD length{};
+            len = sizeof(length);
+            require(WinHttpQueryHeaders(request.get(),
+                                        WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER, nullptr,
+                                        &length, &len, nullptr) != 0);
+            require(length && length <= 64 * 1024 * 1024);
+            return {{}, length};
+        }
         std::string bytes;
         int prior = -1;
         for (;;) {
             char block[32768];
             DWORD n{};
-            require(GetTickCount64() - start < 180000 &&
+            require(GetTickCount64() - start < (package ? 180000u : 15000u) &&
                     WinHttpReadData(request.get(), block, sizeof(block), &n));
             if (!n)
-                return bytes;
+                return {std::move(bytes)};
             require(bytes.size() + n <= limit);
             bytes.append(block, n);
             if (progress) {
@@ -74,15 +85,9 @@ std::string get(std::wstring url, size_t limit, const Progress& progress = {}) {
 } // namespace
 
 Releases check(Version current) {
-    Releases versions;
-    for (int page = 1; page <= 20; ++page) {
-        auto bytes = get(L"https://api.github.com/repos/lovemengx/WinStartPlus/releases?per_page=100&page=" +
-                             std::to_wstring(page),
-                         8 * 1024 * 1024);
-        if (parsePage(bytes, current, versions) < 100)
-            return versions;
-    }
-    throw std::runtime_error("Incomplete release list");
+    return sources::checkFrom(current, [](auto source, auto kind, const auto& url, size_t limit) {
+        return get(source, kind, url, limit);
+    });
 }
 
 std::wstring sha256(std::string_view data) {
@@ -105,13 +110,23 @@ std::wstring sha256(std::string_view data) {
 }
 
 std::string download(const Release& r, const Progress& progress) {
-    require(r.installable() && parseVersion(r.tag).has_value());
-    auto data =
-        get(L"https://github.com/lovemengx/WinStartPlus/releases/download/" + r.tag + L"/WinStartPlus.exe",
-            r.size, progress);
-    progress(footerUpdate::checking);
-    if (data.size() != r.size || sha256(data) != r.digest)
-        throw std::runtime_error("SHA-256");
-    return data;
+    // 下载线程（包括管理员辅助进程）也可能需要解析官方标签的 JSON。
+    struct Apartment {
+        HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
+        ~Apartment() {
+            if (SUCCEEDED(hr))
+                RoUninitialize();
+        }
+    } apartment;
+    return sources::downloadFrom(r, [&](auto source, auto kind, const auto& url, size_t limit) {
+        if (kind != sources::Kind::Package)
+            return get(source, kind, url, limit);
+        if (progress)
+            progress(footerUpdate::downloading);
+        auto result = get(source, kind, url, limit, progress);
+        if (progress)
+            progress(footerUpdate::checking);
+        return result;
+    });
 }
 } // namespace plusmenu::update

@@ -1,10 +1,87 @@
 #include "../../src/update/installer.h"
 #include "../../src/identity.h"
 #include "../../src/update/elevation.h"
+#include "../../src/update/sources.h"
+#include <stdexcept>
 #include <cassert>
 #include <fstream>
 
+static void testSources() {
+    using namespace plusmenu::update;
+    using namespace plusmenu::update::sources;
+    const std::string item =
+        R"({"tag_name":"v0.5.19","body":"## 本次更新\n- 升级\n## WinStartPlus.exe SHA-256\n\n    BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD","assets":[{"name":"WinStartPlus.exe"}]})";
+    const std::string page = R"([{"tag_name":"v0.5.18"},)" + item + "]";
+    const std::wstring_view hosts[]{
+        L"", L"gh-proxy.com", L"gh-proxy.org", L"v4.gh-proxy.org", L"cdn.gh-proxy.org", L"gitee.com"};
+    int attempt = 0;
+    auto releases =
+        checkFrom({0, 5, 17}, [&](Source site, Kind kind, const std::wstring& url, size_t) -> Response {
+            if (kind == Kind::Size) {
+                assert(site.gitee() && url == L"https://gitee.com/lovemengx/WinStartPlus/releases/download/"
+                                              L"v0.5.19/WinStartPlus.exe");
+                return {{}, 3};
+            }
+            assert(site.host == hosts[attempt++]);
+            if (site.gitee())
+                return {page};
+            if (!site.proxy())
+                throw std::runtime_error("offline");
+            assert(url ==
+                   L"https://" + std::wstring(site.host) + L"/" + github.api() + L"?per_page=100&page=1");
+            if (attempt == 2)
+                return {"<html>denied</html>"};
+            if (attempt == 3)
+                return {"[]"};
+            return {page}; // 缺少 GitHub 附件摘要，继续尝试下一来源。
+        });
+    assert(attempt == 6 && releases.size() == 2);
+    auto r = releases.begin()->second;
+    assert(r.tag == L"v0.5.19" && r.source == L"gitee.com" && r.notes == L"• 升级\r\n");
+    assert(r.size == 3 && r.digest == sha256("abc") && r.installable());
+    assert(checkFrom({0, 5, 19}, [&](Source site, Kind, const std::wstring&, size_t) -> Response {
+               assert(site.host.empty());
+               return {page};
+           }).empty());
+    assert(!github.allows(L"gh-proxy.org", true) && !gitee.allows(L"foruda.gitee.com", false));
+    assert(!order[1].allows(L"gh-proxy.com.invalid", true));
+    assert(gitee.allows(L"foruda.gitee.com", true));
+    attempt = 0;
+    auto data = downloadFrom(r, [&](Source site, Kind kind, const std::wstring& url, size_t) -> Response {
+        if (kind == Kind::Metadata) {
+            assert(url.ends_with(L"/tags/v0.5.19"));
+            if (site.gitee())
+                return {item};
+            throw std::runtime_error("offline");
+        }
+        assert(site.host == hosts[attempt++]);
+        if (attempt == 1)
+            throw std::runtime_error("offline");
+        return {attempt == 2 ? "bad" : "abc"};
+    });
+    assert(data == "abc" && attempt == 3);
+    bool failed = false;
+    try {
+        downloadFrom(r, [&](Source site, Kind kind, const std::wstring&, size_t) -> Response {
+            if (kind == Kind::Package && site.proxy())
+                return {"abc"};
+            throw std::runtime_error("official sources offline");
+        });
+    } catch (const std::runtime_error&) {
+        failed = true;
+    }
+    assert(failed);
+    failed = false;
+    try {
+        checkFrom({}, [](Source, Kind, const std::wstring&, size_t) -> Response { return {"[]"}; });
+    } catch (const std::runtime_error&) {
+        failed = true;
+    }
+    assert(failed);
+}
+
 void testUpdates() {
+    testSources();
     using namespace plusmenu::update;
     assert(parseVersion(L"v0.5.10") > parseVersion(L"0.5.9"));
     for (auto bad : {L"", L"v1.2", L"1.2.x", L"1.2.3.4", L"1.65536.1", L"v0.5.11/other"})

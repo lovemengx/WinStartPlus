@@ -53,7 +53,7 @@ struct Dialog {
         GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &m);
         auto work = m.rcWork;
         int width = std::min(px(572), int(work.right - work.left) - px(32));
-        int height = std::min(px(504), int(work.bottom - work.top) - px(32));
+        int height = std::min(px(528), int(work.bottom - work.top) - px(32));
         SetWindowPos(w, nullptr, (work.right + work.left - width) / 2, (work.top + work.bottom - height) / 2,
                      width, height, SWP_NOZORDER);
         RECT r{};
@@ -64,7 +64,8 @@ struct Dialog {
         int pad = px(22);
         move(202, px(78), px(16), r.right - px(94), px(30));
         move(204, px(79), px(48), r.right - px(94), px(22));
-        panel = {pad, px(86), r.right - pad, r.bottom - px(78)};
+        move(205, px(79), px(71), r.right - px(94), px(22));
+        panel = {pad, px(108), r.right - pad, r.bottom - px(78)};
         int inset = px(16);
         move(203, panel.left + inset, panel.top + inset, panel.right - panel.left - 2 * inset,
              panel.bottom - panel.top - 2 * inset);
@@ -79,6 +80,7 @@ struct Dialog {
         regular = font(14, FW_NORMAL);
         SendDlgItemMessageW(w, 202, WM_SETFONT, WPARAM(title), FALSE);
         SendDlgItemMessageW(w, 204, WM_SETFONT, WPARAM(regular), FALSE);
+        SendDlgItemMessageW(w, 205, WM_SETFONT, WPARAM(regular), FALSE);
     }
     void fill(HWND w) {
         SetWindowTextW(w, zh ? L"WinStartPlus 软件更新" : L"WinStartPlus update");
@@ -123,6 +125,18 @@ struct Dialog {
         SetWindowTextW(button, busy ? (zh ? L"检查新版本" : L"Checking for updates")
                                     : (zh ? L"立即更新" : L"Update now"));
         InvalidateRect(button, nullptr, TRUE);
+        if (!releases.empty() &&
+            (state == Refresh::Pending || state == Refresh::Newer || state == Refresh::Unchanged)) {
+            const auto& host = releases.begin()->second.source;
+            auto label = std::wstring(zh ? L"数据来源  " : L"Source  ");
+            if (host == L"github.com")
+                label += L"GitHub";
+            else if (host == L"gitee.com")
+                label += L"Gitee";
+            else
+                label += (zh ? L"GitHub（经 " + host + L" 代理）" : L"GitHub via " + host);
+            SetDlgItemTextW(w, 205, label.c_str());
+        }
         if (state == Refresh::Newer)
             fill(w);
         else if (state == Refresh::Failed)

@@ -34,6 +34,14 @@ Releases check(Version) {
         r.tag = L"v0.5." + std::to_wstring(patch);
         r.digest = L"sha256:" + std::wstring(64, patch == 16 ? L'b' : L'a');
         r.size = patch;
+        if (step == 6) {
+            r.notes = L"same version, different release text";
+            r.source = L"gh-proxy.com";
+        }
+        if (step == 8)
+            r.source = L"cdn.gh-proxy.org";
+        if (step == 9)
+            r.source = L"gitee.com";
     }
     return result;
 }
@@ -56,13 +64,14 @@ INT_PTR showDialog(HWND owner, const Releases& releases, ReviewPoll review) {
     if (dialogs == 3)
         assert(state == Refresh::Withdrawn && releases.empty());
     if (dialogs == 4)
-        assert(state == Refresh::Unchanged && releases.size() == 2);
+        assert(state == Refresh::Retained && releases.size() == 2);
     if (dialogs == 6) {
-        assert(state == Refresh::Unchanged);
+        assert(state == Refresh::Unchanged && releases.begin()->second.source == L"gitee.com");
         return IDOK;
     }
     if (dialogs == 5) {
         assert(state == Refresh::Newer && releases.size() == 2);
+        assert(releases.begin()->second.source == L"cdn.gh-proxy.org");
         assert(releases.begin()->second.tag == L"v0.5.16" && releases.rbegin()->second.tag == L"v0.5.15");
         return IDOK;
     }

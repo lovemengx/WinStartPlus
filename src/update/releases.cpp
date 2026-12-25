@@ -77,7 +77,30 @@ static std::wstring changes(const std::wstring& body) {
     return result.empty() ? L"此版本未提供更新说明。\r\n" : result;
 }
 
-size_t parsePage(std::string_view json, Version current, Releases& releases) {
+// Gitee 的附件没有 digest。只接受项目发布说明中独立的 SHA-256 校验段。
+static std::wstring giteeDigest(const std::wstring& body) {
+    std::wistringstream lines(body);
+    std::wstring line;
+    while (std::getline(lines, line)) {
+        auto end = line.find_last_not_of(L" \t\r");
+        if (end == std::wstring::npos)
+            continue;
+        line.resize(end + 1);
+        if (line != L"## WinStartPlus.exe SHA-256" && line != L"SHA-256")
+            continue;
+        std::wstring hash;
+        if (!(lines >> hash) || hash.size() != 64 ||
+            hash.find_first_not_of(L"0123456789abcdefABCDEF") != std::wstring::npos)
+            return {};
+        for (auto& c : hash)
+            if (c >= L'A' && c <= L'F')
+                c += L'a' - L'A';
+        return L"sha256:" + hash;
+    }
+    return {};
+}
+
+size_t parsePage(std::string_view json, Version current, Releases& releases, bool gitee) {
     using namespace winrt::Windows::Data::Json;
     auto page = JsonArray::Parse(winrt::to_hstring(json));
     for (auto const& item : page) {
@@ -92,11 +115,17 @@ size_t parsePage(std::string_view json, Version current, Releases& releases) {
         r.name = entry.GetNamedString(L"name", L"");
         if (r.name.empty())
             r.name = L"WinStartPlus " + r.tag;
-        r.notes = changes(std::wstring(entry.GetNamedString(L"body", L"")));
+        std::wstring body(entry.GetNamedString(L"body", L""));
+        r.notes = changes(body);
         for (auto const& file : entry.GetNamedArray(L"assets", JsonArray())) {
             auto asset = file.GetObject();
-            if (asset.GetNamedString(L"name", L"") != L"WinStartPlus.exe" ||
-                asset.GetNamedString(L"state", L"") != L"uploaded")
+            if (asset.GetNamedString(L"name", L"") != L"WinStartPlus.exe")
+                continue;
+            if (gitee) {
+                r.digest = giteeDigest(body);
+                break;
+            }
+            if (asset.GetNamedString(L"state", L"") != L"uploaded")
                 continue;
             auto size = asset.GetNamedNumber(L"size", 0);
             if (size > 0 && size <= 64 * 1024 * 1024)
