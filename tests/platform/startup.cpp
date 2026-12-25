@@ -1,7 +1,43 @@
 #include "../../src/platform/startup.h"
+#include "../../src/platform/host-status.h"
 #include <cassert>
 
+static void testHostStatus() {
+    using namespace plusmenu::hostStatus;
+    HANDLE ready = CreateEventW(nullptr, TRUE, TRUE, nullptr);
+    HANDLE stopped = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    assert(ready && stopped);
+    assert(waitForList(ready, stopped) == S_OK);
+    assert(ResetEvent(ready) && SetEvent(stopped));
+    assert(waitForList(ready, stopped) == S_FALSE);
+    CloseHandle(stopped);
+    CloseHandle(ready);
+
+    HWND receiver = CreateWindowW(L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+    HWND source = CreateWindowW(L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+    assert(receiver && source);
+    MSG msg{};
+    send(receiver, S_OK);
+    assert(PeekMessageW(&msg, receiver, notifyStatus, notifyStatus, PM_REMOVE));
+    assert(msg.wParam == GetCurrentProcessId() && msg.lParam == S_OK);
+    assert(!take(source));
+    // 模拟普通权限宿主无法投递消息时的回传。确认成功值 0 和错误不会混淆。
+    for (HRESULT hr : {S_OK, E_FAIL, E_NOINTERFACE}) {
+        store(source, GetCurrentProcessId(), hr);
+        assert(take(source) == hr);
+        assert(!take(source));
+    }
+    store(source, GetCurrentProcessId() + 1, S_OK);
+    assert(!take(source));
+    store(source, GetCurrentProcessId(), S_OK);
+    store(source, GetCurrentProcessId(), E_FAIL);
+    assert(take(source) == E_FAIL);
+    DestroyWindow(source);
+    DestroyWindow(receiver);
+}
+
 void testStartup() {
+    testHostStatus();
     using namespace plusmenu::startup;
     auto path = L"Software\\WinStartPlus.Tests-" + std::to_wstring(GetCurrentProcessId());
     HKEY root{};

@@ -1,4 +1,5 @@
 #include "session.h"
+#include "../platform/host-status.h"
 #include <atomic>
 
 namespace plusmenu::ui {
@@ -7,31 +8,37 @@ struct Observer : implements<Observer, IVisualTreeServiceCallback> {
     com_ptr<IXamlDiagnostics> diag;
     HWND controller = FindWindowW(controllerClass, nullptr);
     std::atomic_bool started = false;
+    winrt::handle ready;
     HRESULT STDMETHODCALLTYPE OnVisualTreeChange(ParentChildRelation, VisualElement v,
                                                  VisualMutationType type) noexcept override {
-        if (started || type != VisualMutationType::Add || !v.Name || wcscmp(v.Name, L"PinnedList"))
+        if (type != VisualMutationType::Add || !v.Name || wcscmp(v.Name, L"PinnedList") ||
+            started.exchange(true))
             return S_OK;
         try {
             Inspectable obj;
             check_hresult(
                 diag->GetIInspectableFromHandle(v.Handle, reinterpret_cast<::IInspectable**>(put_abi(obj))));
             if (auto list = obj.try_as<GridView>()) {
-                list.Dispatcher().RunAsync(
-                    CoreDispatcherPriority::Normal, [list, owner = controller]() noexcept {
-                        if (!GetPropW(owner, stateProp))
-                            return;
-                        try {
-                            auto s = std::make_shared<Session>();
-                            s->begin(list);
-                        } catch (...) {
-                            PostMessageW(FindWindowW(controllerClass, nullptr), notifyStatus,
-                                         GetCurrentProcessId(), to_hresult());
-                        }
-                    });
-                started = true;
+                list.Dispatcher().RunAsync(CoreDispatcherPriority::Normal,
+                                           [list, owner = controller]() noexcept {
+                                               if (!GetPropW(owner, stateProp))
+                                                   return;
+                                               try {
+                                                   auto s = std::make_shared<Session>();
+                                                   s->begin(list);
+                                               } catch (...) {
+                                                   hostStatus::send(owner, to_hresult());
+                                               }
+                                           });
+                SetEvent(ready.get());
+                return S_OK;
             }
         } catch (...) {
+            hostStatus::send(controller, to_hresult());
+            SetEvent(ready.get());
+            return S_OK;
         }
+        started = false;
         return S_OK;
     }
 };
@@ -49,16 +56,28 @@ struct Tap : implements<Tap, IObjectWithSite> {
         obs->diag = service.as<IXamlDiagnostics>();
         std::thread([tree, obs] {
             try {
+                DWORD pid{};
+                if (!GetWindowThreadProcessId(obs->controller, &pid) || !GetPropW(obs->controller, stateProp))
+                    return;
+                winrt::handle owner{OpenProcess(SYNCHRONIZE, FALSE, pid)};
+                if (!owner)
+                    throw_last_error();
+                obs->ready.attach(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+                if (!obs->ready)
+                    throw_last_error();
                 init_apartment();
                 auto hr = tree->AdviseVisualTreeChange(obs.get());
                 if (SUCCEEDED(hr)) {
-                    // 登录时固定列表可能在初始枚举结束后才创建。
-                    for (int i = 0; i < 40 && !obs->started && GetPropW(obs->controller, stateProp); ++i)
-                        Sleep(250);
+                    // 初始枚举和后续新增都由 XAML 通知。列表出现或托盘进程退出时解除订阅。
+                    hr = hostStatus::waitForList(obs->ready.get(), owner.get());
                     tree->UnadviseVisualTreeChange(obs.get());
                 }
                 uninit_apartment();
+                if (FAILED(hr) && GetPropW(obs->controller, stateProp))
+                    hostStatus::send(obs->controller, hr);
             } catch (...) {
+                if (GetPropW(obs->controller, stateProp))
+                    hostStatus::send(obs->controller, to_hresult());
             }
         }).detach();
         return S_OK;

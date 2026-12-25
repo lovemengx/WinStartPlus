@@ -1,4 +1,5 @@
 #include "platform/startup.h"
+#include "platform/host-status.h"
 #include "platform/dll-cache.h"
 #include "identity.h"
 #include "update/controller.h"
@@ -21,7 +22,7 @@ NOTIFYICONDATAW tray{sizeof(tray)};
 DWORD host = 0;
 bool exitAndClean = false;
 bool zh = true, preview = false, attached = false;
-int retries = 0, waitCount = 0;
+int retries = 0;
 std::wstring status;
 fs::path dll;
 plusmenu::dllcache::Handle detached(nullptr, CloseHandle);
@@ -39,9 +40,9 @@ const wchar_t* tr(const wchar_t* cn, const wchar_t* en) {
     return zh ? cn : en;
 }
 
-DWORD startProcess() {
+DWORD startProcess(HWND& h) {
     DWORD pid = 0;
-    HWND h = nullptr;
+    h = nullptr;
     while ((h = FindWindowExW(nullptr, h, L"Windows.UI.Core.CoreWindow", nullptr))) {
         GetWindowThreadProcessId(h, &pid);
         if (isStartHost(pid))
@@ -116,17 +117,17 @@ void addIcon() {
 }
 // 托盘进程只负责连接并监测宿主，所有 XAML 操作都在宿主的 UI 线程上执行。
 void attach() {
-    auto pid = startProcess();
+    HWND source{};
+    auto pid = startProcess(source);
     if (!pid) {
         host = 0;
+        attached = false;
         report(tr(L"等待开始菜单", L"Waiting for Start"));
         return;
     }
     if (host == pid && !retries) {
-        if (!attached && waitCount > 0 && --waitCount == 0)
-            report(tr(L"未找到兼容的固定区，系统菜单保持原样。",
-                      L"Pinned layout unavailable. Native Start retained."),
-                   true);
+        if (auto result = plusmenu::hostStatus::take(source))
+            SendMessageW(window, notifyStatus, host, *result);
         return;
     }
     if (host != pid) {
@@ -138,8 +139,7 @@ void attach() {
     }
     host = pid;
     attached = false;
-    waitCount = 5;
-    report(tr(L"正在检查原生布局", L"Checking layout"));
+    report(tr(L"正在等待开始菜单加载固定区", L"Waiting for Start to load pinned apps"));
     static auto xaml = LoadLibraryExW(L"Windows.UI.Xaml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     static auto init = reinterpret_cast<decltype(&InitializeXamlDiagnosticsEx)>(
         GetProcAddress(xaml, "InitializeXamlDiagnosticsEx"));
@@ -157,7 +157,6 @@ void attach() {
         return;
     retries = 0;
     if (FAILED(hr)) {
-        waitCount = 0;
         wchar_t error[200];
         swprintf_s(error, tr(L"无法连接原生菜单 (0x%08lX)", L"Start unavailable (0x%08lX)"), hr);
         report(error, true);
@@ -274,9 +273,8 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             menu();
         return 0;
     case notifyStatus:
-        if (DWORD(w) != host)
+        if (!host || DWORD(w) != host)
             return 0;
-        waitCount = 0;
         attached = l == 0;
         if (attached)
             report(tr(L"原生增强已启用", L"Native enhancement active"));

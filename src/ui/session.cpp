@@ -1,10 +1,11 @@
 #include "session.h"
+#include "../platform/host-status.h"
 #include "../storage/settings.h"
 
 namespace plusmenu::ui {
 
 void Session::report(HRESULT hr) {
-    PostMessageW(controller, notifyStatus, GetCurrentProcessId(), hr);
+    hostStatus::send(controller, hr);
 }
 
 void Session::saveState() {
