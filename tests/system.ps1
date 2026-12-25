@@ -159,7 +159,11 @@ function Test-FirstGroup {
     Move-Item -LiteralPath $layoutFile -Destination "$backup\before-first-use.json"
     Start-TestApp
     Open-Menu
-    $first=(Read-MenuLayout).groups
+    $initial=Read-MenuLayout
+    $box=Get-PanelBox
+    Assert-Menu ($initial.iconSize -eq 32 -and $initial.tileSize -eq 56 -and $initial.showLabels -eq $false) 'Unexpected first-use appearance'
+    Assert-Menu ($box.Width -eq 702 -and $box.Height -eq 990) "Unexpected first-use geometry: $box"
+    $first=$initial.groups
     Assert-Menu ($first.Count -eq 2 -and $first[0].name -eq '默认分组' -and $first[0].items.Count -eq 1) 'Missing default group'
     Assert-Menu ($first[1].ungrouped -and $first[1].items.Count -eq ($items.Count-1)) 'Unexpected loose pins'
     Close-Menu

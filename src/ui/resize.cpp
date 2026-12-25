@@ -22,6 +22,8 @@ void Session::locate() {
         device = info.szDevice;
         dirty = true;
     }
+    if (firstRun)
+        state.initializeFirstUse(device, screen);
 }
 
 Bounds Session::visible() {

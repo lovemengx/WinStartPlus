@@ -198,6 +198,25 @@ int main() {
     l.screens[L"screen"] = {11, 12, 614, 532};
     l.groups.front().collapsed = true;
     const auto file = L"build/layout-test.json";
+    {
+        Layout initial;
+        initial.initializeFirstUse(L"display", {});
+        assert(initial.screens.empty());
+        initial.initializeFirstUse(L"display", {0, 0, 1920, 1032});
+        save(initial, file);
+        auto restored = load(file);
+        assert(restored.iconSize() == 32 && restored.tile() == 56 && !restored.showLabels);
+        auto panel = restored.screens.at(L"display");
+        assert(panel.left == 12 && panel.top == 30 && panel.width == 702 && panel.height == 990);
+        restored.tileSize = 80;
+        restored.showLabels = true;
+        restored.initializeFirstUse(L"display", {0, 0, 600, 720});
+        assert(restored.tile() == 80 && restored.showLabels && restored.screens.at(L"display").width == 702);
+        Layout smallScreen;
+        smallScreen.initializeFirstUse(L"display", {0, 0, 600, 720});
+        panel = smallScreen.screens.at(L"display");
+        assert(panel.left == 0 && panel.top == 0 && panel.width == 600 && panel.height == 720);
+    }
     testResize(file);
     testRepeatedChanges(file);
     Layout full;

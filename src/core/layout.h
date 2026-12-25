@@ -35,6 +35,16 @@ struct Layout {
     bool locked = false;
     std::map<Key, Bounds> screens;
 
+    void initializeFirstUse(const Key& device, const Bounds& screen) {
+        if (!screens.empty() || device.empty() || screen.width <= 0 || screen.height <= 0)
+            return;
+        scale = 32;
+        tileSize = 56;
+        showLabels = false;
+        constexpr int inset = 12, width = 702, height = 990;
+        screens[device] = fitPanel({inset, screen.height - height - inset, width, height}, screen, tile());
+    }
+
     static constexpr int minIcon = 12, maxIcon = 64, minTile = 32, maxTile = 160;
     // 磁贴、拖动预览和命中区域共用相同的横纵间距。
     static constexpr int columnGap = 2, rowGapSize = columnGap, headingHeight = 32, panelInset = 60;
