@@ -245,6 +245,12 @@ function Test-Appearance {
     $devices=Get-OptionBounds 'Devices'
     Assert-Menu (!$power.IsEmpty -and !$user.IsEmpty -and $power.Right -le $user.Left -and
         $user.Right -le $settings.Left -and $settings.Right -le $devices.Left) 'Unexpected footer order'
+    $panel=Get-PanelBox
+    $version=(Find-StartElement 'WinStartPlusVersion').Current.BoundingRectangle
+    Assert-Menu ($power.Left-$panel.Left -eq 27 -and $panel.Right-$devices.Right -eq 27) 'Asymmetric footer edges'
+    Assert-Menu ($settings.Size -eq $power.Size -and $devices.Size -eq $power.Size) 'Footer button sizes'
+    # 图标宽 18，图标与版本文字间距 6。
+    Assert-Menu ([math]::Abs(($version.Left-24+$version.Right)-($panel.Left+$panel.Right)) -le 2) 'Brand not centered'
     Invoke-MenuClick 344 610 -Right
     $icon=Get-OptionBounds 'IconSize'
     $tile=Get-OptionBounds 'TileSize'

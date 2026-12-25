@@ -59,10 +59,19 @@ void testDropTargets() {
             assert(occupied <= std::max(0, width - 156));
             if (update && width >= 284)
                 assert(footer.space >= 128);
-            if (width >= 380)
-                assert(footer.buttons && footer.space >= 152);
+            if (width >= 380) {
+                assert(footer.buttons && footer.centered == width - 280);
+                assert((width - footer.centered) / 2 >= 96);
+                assert((width - footer.centered) / 2 >= 60 + FooterLayout::pairWidth);
+            }
+            if (!update)
+                assert(footer.space == footer.centered);
         }
     }
+    FooterLayout regular(648, 146, 0, false, false);
+    assert(regular.buttons && regular.centered == 356 && regular.rightRoom == 244);
+    FooterLayout compact(110, 92, 0, true, false);
+    assert(!compact.buttons && !compact.space);
     GridPlan dragPlan;
     dragPlan.starts = {4, 96, 132, 224}; // A full group, a collapsed group and another full group.
     assert(dragPlan.groupDropGap(2, 99, 4, 100) == 0);

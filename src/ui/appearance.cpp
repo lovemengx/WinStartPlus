@@ -5,7 +5,37 @@
 
 namespace plusmenu::ui {
 
+static Button footerButton() {
+    // 保留 Button 的键盘、焦点和高对比度行为，使用导航按钮的悬停与按下底色。
+    auto button = Markup::XamlReader::Load(LR"(
+        <Button xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                Background="Transparent" Padding="0" BorderThickness="0" CornerRadius="4">
+          <Button.Resources>
+            <ResourceDictionary>
+              <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                  <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#B3FFFFFF"/>
+                  <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#80FFFFFF"/>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                  <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#0FFFFFFF"/>
+                  <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#0AFFFFFF"/>
+                </ResourceDictionary>
+              </ResourceDictionary.ThemeDictionaries>
+            </ResourceDictionary>
+          </Button.Resources>
+        </Button>)")
+                      .as<Button>();
+    button.Width(FooterLayout::buttonWidth);
+    button.Height(FooterLayout::buttonWidth);
+    return button;
+}
+
 void Session::footerVersion() {
+    auto inset = footer.Margin();
+    inset.Left = inset.Right = std::round(inset.Left / 2);
+    general.put(footer, FE::MarginProperty(), box_value(inset));
     powerOnLeft = powerFirst(footer, general);
     shortcuts = StackPanel();
     shortcuts.Orientation(Orientation::Horizontal);
@@ -15,16 +45,10 @@ void Session::footerVersion() {
     span(shortcuts);
     for (bool devices : {false, true}) {
         auto label = devices ? tr(L"设备管理器", L"Device Manager") : tr(L"系统设置", L"Settings");
-        Button button;
-        button.Width(FooterLayout::buttonWidth);
-        button.Height(36);
-        button.Padding({});
-        button.Background(clearBrush());
-        button.BorderThickness({});
-        button.CornerRadius({5, 5, 5, 5});
+        auto button = footerButton();
         FontIcon icon;
         icon.FontFamily(FontFamily(L"Segoe MDL2 Assets"));
-        icon.FontSize(17);
+        icon.FontSize(16);
         icon.Glyph(devices ? L"\uE772" : L"\uE713");
         button.Content(icon);
         AutomationProperties::SetName(button, label);
@@ -130,25 +154,14 @@ void Session::measureFooter() {
     if (!powerOnLeft)
         powerOnLeft = powerFirst(footer, general);
     footerWidth = int(footer.ActualWidth());
-    footerLeft = (narrow ? 52 : 96) + (powerOnLeft ? 40 : 0);
-    footerRight = powerOnLeft ? 4 : 56;
-    auto visit = [&](auto&& self, const DependencyObject& node) -> void {
-        auto element = node.try_as<FE>();
-        if (element &&
-            (element == shortcuts || element == branding || element.Visibility() == Visibility::Collapsed))
-            return;
-        if (element && element.try_as<ButtonBase>() && element.ActualWidth() > 0) {
-            auto x = origin(element, footer).X;
-            if (element.Name() == L"UserTileButton" || x < footerWidth / 2.)
-                footerLeft = std::max(footerLeft, int(std::ceil(x + element.ActualWidth())) + 4);
-            else
-                footerRight = std::max(footerRight, footerWidth - int(x) + 4);
-            return;
-        }
-        for (int i = 0; i < VisualTreeHelper::GetChildrenCount(node); ++i)
-            self(self, VisualTreeHelper::GetChild(node, i));
-    };
-    visit(visit, footer);
+    int power = powerOnLeft ? FooterLayout::buttonWidth : 0;
+    auto user = find(footer, L"UserTileButton");
+    auto places = find(footer, L"NavigationPanePlacesListView");
+    int account = user && user.ActualWidth() > 0 ? int(std::ceil(user.ActualWidth())) : (narrow ? 48 : 96);
+    footerLeft = power + account + 4;
+    footerRight = powerOnLeft ? 0 : 56;
+    if (places && places.ActualWidth() > 0)
+        footerRight += int(std::ceil(places.ActualWidth())) + 4;
 }
 
 // 底栏只读取托盘进程发布的状态，重新打开开始菜单时直接显示当前进度。
@@ -163,15 +176,34 @@ void Session::refreshVersion() {
     FooterLayout layout(footerWidth, footerLeft, footerRight, narrow, (packed & 255) != 0);
     int space = layout.space;
     shortcuts.Visibility(layout.buttons ? Visibility::Visible : Visibility::Collapsed);
-    shortcuts.Margin({0, 0, double(footerRight), 0});
-    branding.Margin({double(footerLeft), 0,
-                     double(footerRight + (layout.buttons ? 2 * FooterLayout::buttonWidth : 0)), 0});
+    if (auto places = find(footer, L"NavigationPanePlacesListView")) {
+        auto margin = places.Margin();
+        double reserve = layout.buttons ? FooterLayout::pairWidth : 0;
+        if (margin.Right != reserve) {
+            margin.Right = reserve;
+            general.put(places, FE::MarginProperty(), box_value(margin));
+        }
+    }
     footerState = packed;
     footerSpace = space;
     int value = int(packed & 255);
     bool link = value == available;
     bool busy = value >= downloading;
-    bool condensed = narrow || space < 270;
+    bool condensed = layout.centered < 144;
+    double balance = 0;
+    if (link && !condensed) {
+        updateLink.Visibility(Visibility::Visible);
+        updateLink.Margin({8, 0, 0, 0});
+        updateLink.Text(tr(L"有新版本可升级", L"Update available"));
+        updateLink.Measure({1000, 40});
+        balance = std::ceil(updateLink.DesiredSize().Width);
+        condensed = layout.rightRoom < 72 + balance;
+    }
+    // 标识固定在中点。仅显示简短提示或进度时才使用左右按钮之间的全部空间。
+    branding.Margin(busy || (link && condensed)
+                        ? Thickness{double(footerLeft), 0,
+                                    double(footerRight + (layout.buttons ? FooterLayout::pairWidth : 0)), 0}
+                        : Thickness{balance, 0, 0, 0});
     bool show = value ? space >= 56 : space >= 144;
     branding.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
     branding.IsHitTestVisible(link);
@@ -201,10 +233,9 @@ void Session::refreshVersion() {
     } else {
         versionLabel.FontSize(12);
         versionLabel.Text(brand);
-        if (link) {
-            updateLink.Margin({condensed ? 0. : 8., 0, 0, 0});
-            updateLink.Text(condensed ? tr(L"有更新", L"Update")
-                                      : tr(L"有新版本可升级", L"Update available"));
+        if (link && condensed) {
+            updateLink.Margin({});
+            updateLink.Text(tr(L"有更新", L"Update"));
         }
     }
 }

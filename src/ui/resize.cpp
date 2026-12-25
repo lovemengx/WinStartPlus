@@ -38,7 +38,7 @@ void Session::compactChrome(int width) {
     if (!narrow)
         return;
     compact.hide(find(footer, L"UserTileNameText"));
-    compact.put(footer, FE::MarginProperty(), box_value(Thickness{5, 0, 5, 0}));
+    compact.put(footer, FE::MarginProperty(), box_value(Thickness{2, 0, 2, 0}));
     if (auto user = find(footer, L"UserTileButton"))
         compact.put(user, Control::PaddingProperty(), box_value(Thickness{4, 0, 4, 0}));
     if (auto search = find(main, L"SearchBoxToggleButton")) {
