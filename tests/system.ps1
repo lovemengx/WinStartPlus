@@ -56,6 +56,7 @@ function Reset-Fixture {
     $fixture.iconSize=29
     $fixture.tileSize=56
     $fixture.showLabels=$false
+    $fixture | Add-Member -NotePropertyName locked -NotePropertyValue $false -Force
     $fixture.monitors[0].x=12
     $fixture.monitors[0].y=30
     $fixture.monitors[0].w=721
@@ -227,23 +228,50 @@ function Test-Groups {
     $g=(Read-MenuLayout).groups
     Assert-Menu ($g[-1].ungrouped -and $g[-1].items[0] -eq $items[14]) 'Delete lost members'
 }
+function Get-OptionBounds([string]$name) {
+    $control=Find-StartElement "WinStartPlus.$name"
+    Assert-Menu ($control -and !$control.Current.BoundingRectangle.IsEmpty) "Missing option $name"
+    $control.Current.BoundingRectangle
+}
+function Select-MenuOption([string]$name) {
+    $r=Get-OptionBounds $name
+    Invoke-MenuClick ($r.Left+12) ($r.Top+$r.Height/2)
+}
 function Test-Appearance {
     Reset-Fixture
+    $power=(Find-StartElement 'PowerButton').Current.BoundingRectangle
+    $user=(Find-StartElement 'UserTileButton').Current.BoundingRectangle
+    $settings=Get-OptionBounds 'Settings'
+    $devices=Get-OptionBounds 'Devices'
+    Assert-Menu (!$power.IsEmpty -and !$user.IsEmpty -and $power.Right -le $user.Left -and
+        $user.Right -le $settings.Left -and $settings.Right -le $devices.Left) 'Unexpected footer order'
     Invoke-MenuClick 344 610 -Right
-    Invoke-MenuDrag 292 443 486 443
+    $icon=Get-OptionBounds 'IconSize'
+    $tile=Get-OptionBounds 'TileSize'
+    $x=$icon.Left+12
+    $y=$icon.Top+$icon.Height/2
+    Invoke-MenuDrag $x $y ($icon.Right+10) $y
     Assert-Menu ((Read-MenuLayout).iconSize -eq 64) 'Icon max'
-    Invoke-MenuDrag 448 443 195 443
+    Invoke-MenuDrag ($icon.Right-12) $y ($icon.Left-10) $y
     Assert-Menu ((Read-MenuLayout).iconSize -eq 12) 'Icon min'
-    Invoke-MenuDrag 231 500 490 500
+    $y=$tile.Top+$tile.Height/2
+    Invoke-MenuDrag ($tile.Left+12) $y ($tile.Right+10) $y
     Assert-Menu ((Read-MenuLayout).tileSize -eq 160) 'Tile max'
-    Invoke-MenuDrag 448 500 194 500
+    Invoke-MenuDrag ($tile.Right-12) $y ($tile.Left-10) $y
     Assert-Menu ((Read-MenuLayout).tileSize -eq 32) 'Tile min'
-    Invoke-MenuClick 232 538
+    Select-MenuOption 'Labels'
     Assert-Menu ((Read-MenuLayout).showLabels) 'Labels on'
+    Select-MenuOption 'Lock'
+    Assert-Menu ((Read-MenuLayout).locked) 'Lock on'
+    foreach($id in 'IconSize','TileSize','Labels'){
+        Assert-Menu (!(Find-StartElement "WinStartPlus.$id").Current.IsEnabled) "Unlocked $id"
+    }
     Close-Menu
     Open-Menu
     Invoke-MenuClick 344 610 -Right
-    Invoke-MenuClick 232 538
+    Select-MenuOption 'Lock'
+    Assert-Menu (!(Read-MenuLayout).locked) 'Lock off'
+    Select-MenuOption 'Labels'
     Assert-Menu (!(Read-MenuLayout).showLabels) 'Labels off'
     Close-Menu
 }
@@ -306,6 +334,7 @@ function Test-Folders {
     $fixture.tileSize=56
     $fixture.iconSize=29
     $fixture.showLabels=$false
+    $fixture | Add-Member -NotePropertyName locked -NotePropertyValue $false -Force
     $fixture.groups=@()
     $fixture|ConvertTo-Json -Depth 8|Set-Content $layoutFile -Encoding utf8NoBOM
     Start-TestApp

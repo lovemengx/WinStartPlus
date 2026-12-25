@@ -31,6 +31,7 @@ inline constexpr wchar_t stateProp[] = L"WinStartPlus.State";
 inline constexpr wchar_t probeProp[] = L"WinStartPlus.Preview";
 inline constexpr wchar_t brand[] = L"WinStartPlus v" WSP_WIDE(WSP_VERSION_TEXT);
 inline constexpr UINT notifyUpdate = WM_APP + 29;
+inline constexpr UINT notifyShortcut = WM_APP + 30;
 inline constexpr wchar_t updateProp[] = L"WinStartPlus.Update";
 namespace footerUpdate {
 // 单个窗口属性同时携带下载目标的三段版本号和进度，避免跨进程传递指针。

@@ -26,6 +26,7 @@ inline Layout load(const fs::path& file) {
         state.folderOrder.emplace_back(key.GetString());
     for (auto key : cfg.GetNamedArray(L"runAsAdmin", json::JsonArray()))
         state.runAsAdmin.emplace(key.GetString());
+    state.locked = cfg.GetNamedBoolean(L"locked", false);
     state.showLabels = cfg.GetNamedBoolean(L"showLabels", true);
     for (auto entry : cfg.GetNamedArray(L"groups")) {
         auto obj = entry.GetObject();
@@ -59,6 +60,7 @@ inline void save(const Layout& state, const fs::path& path) {
     for (auto& key : state.folderOrder)
         folders.Append(JsonValue::CreateStringValue(key));
     root.SetNamedValue(L"folderOrder", folders);
+    root.SetNamedValue(L"locked", JsonValue::CreateBooleanValue(state.locked));
     root.SetNamedValue(L"showLabels", JsonValue::CreateBooleanValue(state.showLabels));
     json::JsonArray groups;
     for (auto& g : state.groups) {

@@ -71,9 +71,10 @@ try {
         $bottom=(Find-StartElement "PowerButton").Current.BoundingRectangle
         $rect=[System.Drawing.Rectangle]::FromLTRB([int]$menu.Left-33,[int]$menu.Top-17,[int]$menu.Right+33,[int]$bottom.Bottom+13)
         if ($menu.Width -eq 48) {
-            # Compact mode centers the search icon and keeps the power button six pixels from the edge.
-            $right = [int]$bottom.Right + 6
-            $rect = [System.Drawing.Rectangle]::FromLTRB([int]($menu.Left+$menu.Right)-$right,[int]$menu.Top-17,$right,[int]$bottom.Bottom+13)
+            # Compact mode centers the search icon and keeps the power button six pixels from the left edge.
+            $left = [int]$bottom.Left - 6
+            $right = [int]($menu.Left+$menu.Right) - $left
+            $rect = [System.Drawing.Rectangle]::FromLTRB($left,[int]$menu.Top-17,$right,[int]$bottom.Bottom+13)
         }
         $rect = [System.Drawing.Rectangle]::Intersect($rect,[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea)
         Write-Host "Panel $rect"

@@ -110,6 +110,8 @@ void Session::update() {
         layout();
     else if (showing)
         position();
+    if (showing && drag.empty() && dragGroup < 0 && !state.previewTile && !state.previewScale)
+        refreshRunning();
     if (pendingEdit >= 0 && showing && !dirty)
         editor(size_t(std::exchange(pendingEdit, -1)));
 }

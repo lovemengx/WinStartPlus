@@ -1,4 +1,5 @@
 #include "../../src/core/grid.h"
+#include "../../src/core/footer.h"
 #include "../../src/core/app-menu.h"
 #include "../../src/core/pin-sync.h"
 #include <cassert>
@@ -51,6 +52,17 @@ void testAppMenu() {
     }
 }
 void testDropTargets() {
+    for (int width = 96; width <= 1024; ++width) {
+        for (bool update : {false, true}) {
+            FooterLayout footer(width, 96, 60, width < 380, update);
+            int occupied = footer.space + (footer.buttons ? 2 * FooterLayout::buttonWidth : 0);
+            assert(occupied <= std::max(0, width - 156));
+            if (update && width >= 284)
+                assert(footer.space >= 128);
+            if (width >= 380)
+                assert(footer.buttons && footer.space >= 152);
+        }
+    }
     GridPlan dragPlan;
     dragPlan.starts = {4, 96, 132, 224}; // A full group, a collapsed group and another full group.
     assert(dragPlan.groupDropGap(2, 99, 4, 100) == 0);
@@ -86,13 +98,13 @@ void testDropTargets() {
     for (int tile = Layout::minTile; tile <= Layout::maxTile; ++tile) {
         Layout layout;
         layout.tileSize = tile;
-        assert(layout.pitch() == tile + 2 && layout.row() == tile + 4);
+        assert(layout.pitch() == tile + 2 && layout.row() == layout.pitch());
         for (int cols = 2; cols <= 32; ++cols) {
             const int exact = cols * tile + (cols - 1) * 2;
             assert(layout.columnsForList(exact - 1) == cols - 1);
             assert(layout.columnsForList(exact) == cols);
             assert(layout.tileSlot(0, cols - 1, cols).left + tile == exact);
-            assert(layout.tileSlot(0, cols, cols).top == Layout::headingHeight + tile + 4);
+            assert(layout.tileSlot(0, cols, cols).top == Layout::headingHeight + tile + 2);
         }
         layout.reconcile({L"A", L"B", L"C", L"D"});
         const GridPlan first(layout, 1);

@@ -2,6 +2,8 @@
 #undef GetCurrentTime
 #include <winrt/Windows.Foundation.h>
 #include "../src/storage/settings.h"
+#include "../src/platform/open-apps.h"
+#include "../src/platform/shortcuts.h"
 #include <cassert>
 #include <cstdio>
 using namespace plusmenu;
@@ -23,8 +25,8 @@ void testResize(const wchar_t* file) {
                     if (!(mask & 8))
                         assert(b.top + b.height == original.top + original.height);
                 }
-    auto small = fitPanel(original, {0, 0, 95, 130}, 56);
-    assert(!small.left && !small.top && small.width == 95 && small.height == 130);
+    auto fitted = fitPanel(original, {0, 0, 95, 130}, 56);
+    assert(!fitted.left && !fitted.top && fitted.width == 95 && fitted.height == 130);
     Layout model;
     model.groups = {{L"first", false, {}},
                     {L"empty", false, {}},
@@ -66,7 +68,7 @@ void testResize(const wchar_t* file) {
                         assert(cell.left + cell.width <= width - Layout::panelInset &&
                                cell.top + cell.height <= bottom);
                         assert(cell.left == (j % cols) * (tile + 2));
-                        assert(cell.top == top + Layout::headingHeight + j / cols * (tile + 4));
+                        assert(cell.top == top + Layout::headingHeight + j / cols * (tile + 2));
                     }
                 top = bottom;
             }
@@ -91,6 +93,7 @@ void testRepeatedChanges(const wchar_t* file) {
     state.folderOrder = {L"folder@1"};
     for (int cycle = 0; cycle < 100; ++cycle) {
         state.tileSize = cycle % 2 ? Layout::minTile : Layout::maxTile;
+        state.locked = cycle % 2 == 0;
         state.showLabels = cycle % 3 != 0;
         auto width = cycle % 2 ? minimumPanel(state.tile()).width : 1440;
         state.screens[L"screen"] = {0, 0, width, minimumPanel(state.tile()).height};
@@ -107,6 +110,7 @@ void testRepeatedChanges(const wchar_t* file) {
         assert(state.groups[0].title == L"办公");
         assert(state.groups[0].items == std::vector<Key>({L"C", L"D"}));
         assert(state.groups[2].items.empty() && state.groups.back().items.empty());
+        assert(state.locked == (cycle % 2 == 0));
         assert(state.screens.at(L"screen").width == width && state.showLabels == (cycle % 3 != 0));
         state.moveGroup(0, 2);
     }
@@ -155,14 +159,14 @@ int main() {
     for (int side : {96, 72, 120}) {
         l.tileSize = side;
         l.scale = side == 96 ? 32 : side == 72 ? 24 : 48;
-        assert(l.tile() == side && l.pitch() == side + 2 && l.row() == side + 4);
+        assert(l.tile() == side && l.pitch() == side + 2 && l.row() == side + 2);
         assert(l.columnsForList(3 * side + 4) == 3);
         assert(l.columnsForList(3 * side + 3) == 2);
         Group g{L"test", false, {L"1", L"2", L"3"}};
-        assert(l.groupHeight(g, 3) == 32 + side + 4);
-        assert(l.groupHeight(g, 2) == 32 + 2 * (side + 4));
+        assert(l.groupHeight(g, 3) == 32 + side + 2);
+        assert(l.groupHeight(g, 2) == 32 + 2 * (side + 2));
         g.collapsed = true;
-        assert(l.groupHeight(g, 2) == 36 && l.groupHeight(Group{}, 2) == 36);
+        assert(l.groupHeight(g, 2) == 34 && l.groupHeight(Group{}, 2) == 34);
     }
     l.scale = 24;
     l.tileSize = 72;
@@ -174,6 +178,22 @@ int main() {
     l.tileSize = 96;
     assert(l.scale == 32 && l.columns(30) == 1);
     winrt::init_apartment();
+    ShortcutQueue shortcuts;
+    assert(!shortcuts.request(99, 0));
+    assert(shortcuts.request(LPARAM(Shortcut::devices), 0));
+    assert(!shortcuts.request(LPARAM(Shortcut::devices), 20));
+    assert(!shortcuts.request(LPARAM(Shortcut::settings), 30));
+    assert(shortcuts.take() == Shortcut::devices);
+    assert(shortcuts.take() == Shortcut::none);
+    assert(!shortcuts.request(LPARAM(Shortcut::devices), 240));
+    assert(shortcuts.request(LPARAM(Shortcut::settings), 1500));
+    assert(shortcuts.take() == Shortcut::settings);
+    OpenApps open;
+    open.ids = {L"Vendor.App_123!Main", LR"(C:\Tools\App.exe)"};
+    assert(open.matches(L"vendor.app_123!main", L""));
+    assert(open.matches(L"Tools.App", LR"(c:\tools\APP.exe)"));
+    assert(!open.matches(L"Vendor.App_123!Other", LR"(D:\Tools\App.exe)"));
+    assert(!open.matches(L"", L"App.exe"));
     testUpdates();
     l.screens[L"screen"] = {11, 12, 614, 532};
     l.groups.front().collapsed = true;
@@ -194,7 +214,7 @@ int main() {
     auto projected = full;
     projected.move(L"new", 0, full.rowGap(790, 0, 10, 10));
     assert(full.groups[0].items.size() == 10 && projected.groups[0].items.at(10) == L"new");
-    assert(projected.groupHeight(projected.groups[0], 10) == 32 + 2 * 76);
+    assert(projected.groupHeight(projected.groups[0], 10) == 32 + 2 * 74);
     assert(full.rowGap(790, 0, 10, 11) == 10 && full.rowGap(790, 1, 10, 11) == 11);
     projected.move(L"0", 0, 10);
     assert(projected.groups[0].items[9] == L"0" && projected.groups[0].items[10] == L"new");
@@ -387,7 +407,7 @@ int main() {
         << R"({"iconSize":48,"groups":[{"name":"Legacy","items":["1"]},{"name":"","items":["2"]}],"monitors":[]})";
     auto old = load(file);
     assert(old.runAsAdmin.empty());
-    assert(old.showLabels && old.tile() == 120 && old.iconSize() == 48);
+    assert(!old.locked && old.showLabels && old.tile() == 120 && old.iconSize() == 48);
     assert(old.groups.size() == 2 && old.groups.front().title == L"Legacy" &&
            old.groups.back().items[0] == L"2");
     puts("App menu, updates, startup, DLL cache, grid, drop, resize, pin sync, migration, persistence and "

@@ -1,4 +1,6 @@
 #include "platform/startup.h"
+#include "platform/shortcuts.h"
+#include "platform/start-menu.h"
 #include "platform/host-status.h"
 #include "platform/dll-cache.h"
 #include "identity.h"
@@ -28,7 +30,8 @@ std::wstring status;
 fs::path dll;
 plusmenu::dllcache::Handle detached(nullptr, CloseHandle);
 UINT taskbarCreated;
-constexpr UINT_PTR startupTimer = 2;
+constexpr UINT_PTR startupTimer = 2, shortcutTimer = 3;
+plusmenu::ShortcutQueue shortcuts;
 constexpr UINT startupDurationMs = 1500;
 bool startupPending = false;
 
@@ -250,8 +253,21 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     switch (msg) {
+    case notifyShortcut:
+        if (!host || w != host || !shortcuts.request(l, GetTickCount64()))
+            return 0;
+        if (plusmenu::dismissStart(GetForegroundWindow()) &&
+            SetTimer(h, shortcutTimer, plusmenu::startDismissMs, nullptr))
+            return 0;
+        w = shortcutTimer;
+        [[fallthrough]];
     case WM_TIMER:
-        if (w == startupTimer) {
+        if (w == shortcutTimer) {
+            KillTimer(h, shortcutTimer);
+            auto command = shortcuts.take();
+            if (command != plusmenu::Shortcut::none && !plusmenu::openShortcut(h, command))
+                showNotice(tr(L"无法打开系统工具。", L"Could not open the system tool."));
+        } else if (w == startupTimer) {
             if (startupPending) {
                 cancelStartupTimer();
                 // Windows 11 忽略 uTimeout，使用空通知撤回启动气泡。

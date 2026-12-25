@@ -77,6 +77,6 @@ function Get-PanelBox {
     $b=(Find-StartElement 'PowerButton').Current.BoundingRectangle
     $left=$s.Left-33
     $right=$s.Right+33
-    if($s.Width -eq 48){$right=$b.Right+6;$left=$s.Left+$s.Right-$right}
+    if($s.Width -eq 48){$left=$b.Left-6;$right=$s.Left+$s.Right-$left}
     [Drawing.Rectangle]::FromLTRB($left,($s.Top-17),$right,($b.Bottom+13))
 }

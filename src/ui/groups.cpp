@@ -240,7 +240,8 @@ void Session::heading(size_t index, int y) {
         cmd.Click(handler(fn));
         contextMenu.Items().Append(cmd);
     };
-    addCommand(tr(L"重命名", L"Rename"), [index](Session& s, auto, auto) { s.pendingEdit = int(index); });
+    if (!state.locked)
+        addCommand(tr(L"重命名", L"Rename"), [index](Session& s, auto, auto) { s.pendingEdit = int(index); });
     auto collapse = [index](Session& s, auto, auto) {
         auto& g = s.state.groups.at(index);
         g.collapsed = !g.collapsed;
@@ -248,7 +249,7 @@ void Session::heading(size_t index, int y) {
     };
 
     addCommand(group.collapsed ? tr(L"展开", L"Expand") : tr(L"折叠", L"Collapse"), collapse);
-    {
+    if (!state.locked) {
         auto deleteGroup = [index](Session& s, auto, auto) {
             if (s.dragGroup >= 0 || index >= s.state.groupCount())
                 return;
@@ -350,14 +351,14 @@ void Session::heading(size_t index, int y) {
         });
         grip.PointerCanceled(cancel);
         grip.PointerCaptureLost(cancel);
+        inlineTitle(row, index, empty ? L"" : title, b);
+        row.Tapped(handler([index](Session& s, auto, TappedRoutedEventArgs e) {
+            if (s.editIndex != int(index) && e.OriginalSource() == s.editors.at(index).Parent()) {
+                e.Handled(true);
+                s.editor(index);
+            }
+        }));
     }
-    inlineTitle(row, index, empty ? L"" : title, b);
-    row.Tapped(handler([index](Session& s, auto, TappedRoutedEventArgs e) {
-        if (s.editIndex != int(index) && e.OriginalSource() == s.editors.at(index).Parent()) {
-            e.Handled(true);
-            s.editor(index);
-        }
-    }));
     row.ContextRequested(
         handler([contextMenu, b](Session& s, const Inspectable& sender, ContextRequestedEventArgs e) {
             auto anchor = sender.as<Grid>();

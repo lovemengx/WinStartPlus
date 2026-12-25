@@ -93,6 +93,11 @@ void Session::teardown() noexcept {
         }
     clean.clear();
     try {
+        removeChild(footer, shortcuts);
+        shortcuts = nullptr;
+        footerWidth = -1;
+        marks.clear();
+        folderMarks.clear();
         removeChild(footer, branding);
         branding = nullptr;
         versionLabel = updateLink = updatePercent = nullptr;

@@ -3,6 +3,7 @@
 #include "folder-previews.h"
 #include "reorder-motion.h"
 namespace plusmenu::ui {
+std::filesystem::path pinTarget(const Key& key);
 // 由宿主 UI 线程持有。对外只开放启动入口，事件通过弱引用回到会话。
 class Session : public std::enable_shared_from_this<Session> {
   public:
@@ -27,7 +28,10 @@ class Session : public std::enable_shared_from_this<Session> {
     Grid frame{nullptr}, main{nullptr}, headers{nullptr}, panel{nullptr};
     FE pinned{nullptr}, enforcer{nullptr}, morePins{nullptr};
     Grid footer{nullptr}, animation{nullptr};
-    StackPanel branding{nullptr};
+    StackPanel branding{nullptr}, shortcuts{nullptr};
+    int footerWidth = -1, footerLeft = 0, footerRight = 0;
+    bool powerOnLeft = false;
+    void measureFooter();
     FE versionMark{nullptr};
     TextBlock versionLabel{nullptr}, updateLink{nullptr}, updatePercent{nullptr};
     ProgressBar updateBar{nullptr};
@@ -61,6 +65,13 @@ class Session : public std::enable_shared_from_this<Session> {
     bool releasePending = false;
     GridView mutedGrid{nullptr};
     Key adminPress;
+    std::map<Key, Border> marks, folderMarks;
+    std::map<Key, Key> targets;
+    std::set<Key> running;
+    ULONGLONG nextScan = 0;
+    bool scanning = false;
+    void refreshRunning();
+    static fire_and_forget scanWindows(std::weak_ptr<Session> weak, std::map<Key, Key> pins);
     void restoreClick();
     FE adminBadge() const;
 

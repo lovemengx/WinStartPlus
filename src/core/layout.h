@@ -23,20 +23,21 @@ struct Layout {
     }
     bool pruneEmptyGroups() {
         return std::erase_if(groups, [](const Group& group) {
-            return !group.unassigned && group.items.empty() &&
-                   group.title.find_first_not_of(L" \t\r\n") == Key::npos;
-        }) != 0;
+                   return !group.unassigned && group.items.empty() &&
+                          group.title.find_first_not_of(L" \t\r\n") == Key::npos;
+               }) != 0;
     }
     int scale = 32, tileSize = 96;
     int previewScale = 0, previewTile = 0;
     std::vector<Key> folderOrder;
     std::set<Key> runAsAdmin;
     bool showLabels = true;
+    bool locked = false;
     std::map<Key, Bounds> screens;
 
     static constexpr int minIcon = 12, maxIcon = 64, minTile = 32, maxTile = 160;
-    // 水平间距和垂直间距独立，换行与鼠标命中必须使用相同的列步长。
-    static constexpr int columnGap = 2, rowGapSize = 4, headingHeight = 32, panelInset = 60;
+    // 磁贴、拖动预览和命中区域共用相同的横纵间距。
+    static constexpr int columnGap = 2, rowGapSize = columnGap, headingHeight = 32, panelInset = 60;
     int measureWidth(int screenWidth) const {
         // Reserve at least one extra native column for additions on compact desktops.
         int count = 0;

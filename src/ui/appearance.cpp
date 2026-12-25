@@ -1,8 +1,50 @@
 #include "session.h"
+#include "footer-order.h"
+#include "../core/footer.h"
+#include "../platform/shortcuts.h"
 
 namespace plusmenu::ui {
 
 void Session::footerVersion() {
+    powerOnLeft = powerFirst(footer, general);
+    shortcuts = StackPanel();
+    shortcuts.Orientation(Orientation::Horizontal);
+    shortcuts.HorizontalAlignment(HorizontalAlignment::Right);
+    shortcuts.VerticalAlignment(VerticalAlignment::Center);
+    shortcuts.Visibility(Visibility::Collapsed);
+    span(shortcuts);
+    for (bool devices : {false, true}) {
+        auto label = devices ? tr(L"设备管理器", L"Device Manager") : tr(L"系统设置", L"Settings");
+        Button button;
+        button.Width(FooterLayout::buttonWidth);
+        button.Height(36);
+        button.Padding({});
+        button.Background(clearBrush());
+        button.BorderThickness({});
+        button.CornerRadius({5, 5, 5, 5});
+        FontIcon icon;
+        icon.FontFamily(FontFamily(L"Segoe MDL2 Assets"));
+        icon.FontSize(17);
+        icon.Glyph(devices ? L"\uE772" : L"\uE713");
+        button.Content(icon);
+        AutomationProperties::SetName(button, label);
+        AutomationProperties::SetAutomationId(button,
+                                              devices ? L"WinStartPlus.Devices" : L"WinStartPlus.Settings");
+        ToolTipService::SetToolTip(button, box_value(hstring(label)));
+        button.Click(handler([devices](Session& s, auto, auto) {
+            auto command = devices ? Shortcut::devices : Shortcut::settings;
+            DWORD pid{};
+            GetWindowThreadProcessId(s.controller, &pid);
+            AllowSetForegroundWindow(pid);
+            // 管理员托盘可能拒收普通权限宿主的消息。仅在投递失败时由当前 UI 线程处理。
+            if (!PostMessageW(s.controller, notifyShortcut, GetCurrentProcessId(), LPARAM(command)) &&
+                !openShortcut(nullptr, command))
+                MessageBoxW(nullptr, tr(L"无法打开系统工具。", L"Could not open the system tool."),
+                            L"WinStartPlus", MB_ICONWARNING);
+        }));
+        shortcuts.Children().Append(button);
+    }
+    footer.Children().Append(shortcuts);
     branding = StackPanel();
     branding.Orientation(Orientation::Horizontal);
     branding.HorizontalAlignment(HorizontalAlignment::Center);
@@ -83,20 +125,54 @@ void Session::footerVersion() {
     general.hide(find(headers, L"PinnedListHeaderText"));
 }
 
+// 保留系统配置的文件夹快捷入口以及账户、电源的实际点击区域。
+void Session::measureFooter() {
+    if (!powerOnLeft)
+        powerOnLeft = powerFirst(footer, general);
+    footerWidth = int(footer.ActualWidth());
+    footerLeft = (narrow ? 52 : 96) + (powerOnLeft ? 40 : 0);
+    footerRight = powerOnLeft ? 4 : 56;
+    auto visit = [&](auto&& self, const DependencyObject& node) -> void {
+        auto element = node.try_as<FE>();
+        if (element &&
+            (element == shortcuts || element == branding || element.Visibility() == Visibility::Collapsed))
+            return;
+        if (element && element.try_as<ButtonBase>() && element.ActualWidth() > 0) {
+            auto x = origin(element, footer).X;
+            if (element.Name() == L"UserTileButton" || x < footerWidth / 2.)
+                footerLeft = std::max(footerLeft, int(std::ceil(x + element.ActualWidth())) + 4);
+            else
+                footerRight = std::max(footerRight, footerWidth - int(x) + 4);
+            return;
+        }
+        for (int i = 0; i < VisualTreeHelper::GetChildrenCount(node); ++i)
+            self(self, VisualTreeHelper::GetChild(node, i));
+    };
+    visit(visit, footer);
+}
+
 // 底栏只读取托盘进程发布的状态，重新打开开始菜单时直接显示当前进度。
 void Session::refreshVersion() {
     using namespace footerUpdate;
     auto packed = UINT_PTR(GetPropW(controller, updateProp));
-    int space = int(footer.ActualWidth()) - (narrow ? 112 : 176);
-    if (packed == footerState && space == footerSpace)
+    bool measure = footerWidth != int(footer.ActualWidth()) || phase == 1;
+    if (measure)
+        measureFooter();
+    if (!measure && packed == footerState && footerSpace >= 0)
         return;
+    FooterLayout layout(footerWidth, footerLeft, footerRight, narrow, (packed & 255) != 0);
+    int space = layout.space;
+    shortcuts.Visibility(layout.buttons ? Visibility::Visible : Visibility::Collapsed);
+    shortcuts.Margin({0, 0, double(footerRight), 0});
+    branding.Margin({double(footerLeft), 0,
+                     double(footerRight + (layout.buttons ? 2 * FooterLayout::buttonWidth : 0)), 0});
     footerState = packed;
     footerSpace = space;
     int value = int(packed & 255);
     bool link = value == available;
     bool busy = value >= downloading;
     bool condensed = narrow || space < 270;
-    bool show = value ? space >= 56 : !narrow;
+    bool show = value ? space >= 56 : space >= 144;
     branding.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
     branding.IsHitTestVisible(link);
     versionMark.Visibility(busy || (link && condensed) ? Visibility::Collapsed : Visibility::Visible);
@@ -177,6 +253,7 @@ void Session::buildOptions() {
     options = Flyout();
     StackPanel body;
     body.Width(244);
+    std::vector<Control> sizing;
     for (bool icon : {true, false}) {
         auto name = icon ? tr(L"图标大小", L"Icon size") : tr(L"磁贴大小", L"Tile size");
         Grid heading;
@@ -199,24 +276,47 @@ void Session::buildOptions() {
         bar.Value(icon ? state.scale : state.tileSize);
         bar.Margin({0, 0, 0, 6});
         AutomationProperties::SetName(bar, name);
+        AutomationProperties::SetAutomationId(bar,
+                                              icon ? L"WinStartPlus.IconSize" : L"WinStartPlus.TileSize");
         bar.ValueChanged(handler([icon](Session& s, auto, RangeBaseValueChangedEventArgs args) {
             (icon ? s.state.previewScale : s.state.previewTile) = int(std::round(args.NewValue()));
             s.sizeReadouts();
             s.dirty = true;
             s.timer.Interval(std::chrono::milliseconds(48));
         }));
+        bar.IsEnabled(!state.locked);
+        sizing.push_back(bar);
         body.Children().Append(bar);
     }
     sizeReadouts();
     CheckBox labels;
     labels.Content(box_value(hstring(tr(L"显示图标文字", L"Show icon labels"))));
+    AutomationProperties::SetAutomationId(labels, L"WinStartPlus.Labels");
     labels.IsChecked(state.showLabels);
     labels.Click(handler([](Session& s, auto, auto) {
         s.state.showLabels = !s.state.showLabels;
         s.sizeReadouts();
         s.saveState();
     }));
+    labels.IsEnabled(!state.locked);
+    sizing.push_back(labels);
     body.Children().Append(labels);
+    CheckBox lock;
+    lock.Content(box_value(hstring(tr(L"锁定布局", L"Lock layout"))));
+    AutomationProperties::SetAutomationId(lock, L"WinStartPlus.Lock");
+    lock.IsChecked(state.locked);
+    lock.Click(handler([sizing](Session& s, auto, auto) {
+        s.commitSizes();
+        s.closeEditor(true);
+        s.pendingEdit = -1;
+        s.state.locked = !s.state.locked;
+        for (auto& control : sizing)
+            control.IsEnabled(!s.state.locked);
+        for (auto& edge : s.edges)
+            edge.IsHitTestVisible(!s.state.locked);
+        s.saveState();
+    }));
+    body.Children().Append(lock);
     Button settings;
     settings.HorizontalAlignment(HorizontalAlignment::Stretch);
     settings.Margin({0, 6, 0, 0});

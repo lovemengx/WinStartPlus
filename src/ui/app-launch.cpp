@@ -65,25 +65,39 @@ void Session::restoreClick() {
 void Session::watchAppClicks(const GridView& grid, const FE& cell) {
     Key key(AutomationProperties::GetAutomationId(cell));
     bool inFolder = grid != list;
-    if (key.size() <= 7 || !key.starts_with(L"tile-") || key[6] != L'~' ||
-        (!inFolder && !state.runAsAdmin.contains(key)))
+    if (key.size() <= 7 || !key.starts_with(L"tile-") || key[6] != L'~')
         return;
     auto content = find(cell, L"DroppedFlickerWorkaroundWrapper");
     if (!content)
         content = find(cell, L"Root");
     if (!content)
         return;
-    if (state.runAsAdmin.contains(key)) {
-        auto host = content.try_as<Grid>();
-        if (!host)
-            host = find(cell, L"Root").try_as<Grid>();
-        if (host) {
+    auto host = content.try_as<Grid>();
+    if (!host)
+        host = find(cell, L"Root").try_as<Grid>();
+    if (host) {
+        auto& changes = inFolder ? folder : cells;
+        Border mark;
+        span(mark);
+        mark.IsHitTestVisible(false);
+        mark.HorizontalAlignment(HorizontalAlignment::Center);
+        mark.VerticalAlignment(VerticalAlignment::Bottom);
+        mark.Width(std::clamp(state.tile() / 4, 8, 16));
+        mark.Height(2);
+        mark.CornerRadius({1, 1, 1, 1});
+        mark.Background(SolidColorBrush(main.ActualTheme() == ElementTheme::Dark
+                                            ? Windows::UI::Colors::White()
+                                            : Windows::UI::Colors::Black()));
+        mark.Opacity(.52);
+        mark.Visibility(running.contains(key) ? Visibility::Visible : Visibility::Collapsed);
+        changes.append(host, mark);
+        (inFolder ? folderMarks : marks).insert_or_assign(key, mark);
+        if (state.runAsAdmin.contains(key)) {
             auto badge = adminBadge();
             span(badge);
             badge.HorizontalAlignment(HorizontalAlignment::Right);
             badge.VerticalAlignment(VerticalAlignment::Bottom);
             badge.Margin({0, 0, 1, 1});
-            auto& changes = inFolder ? folder : cells;
             changes.append(host, badge);
             if (state.showLabels || inFolder) {
                 auto caption = find(cell, L"DisplayNameAndDownloadIconContainer");
@@ -93,6 +107,8 @@ void Session::watchAppClicks(const GridView& grid, const FE& cell) {
             }
         }
     }
+    if (!inFolder && !state.runAsAdmin.contains(key))
+        return;
     auto press = content.PointerPressed(
         auto_revoke, handler([key, grid, cell, inFolder](Session& s, auto, PointerRoutedEventArgs e) {
             auto buttons = e.GetCurrentPoint(grid).Properties();

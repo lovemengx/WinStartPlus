@@ -33,6 +33,7 @@ void Session::compactChrome(int width) {
     if (narrow == (width < 380))
         return;
     narrow = width < 380;
+    footerWidth = -1;
     compact.restore();
     if (!narrow)
         return;
@@ -130,6 +131,7 @@ void Session::dragEdge() {
 void Session::addEdge(int mask) {
     Border edge;
     span(edge);
+    edge.IsHitTestVisible(!state.locked);
     edge.Background(clearBrush());
     if (mask & 3) {
         edge.Width(mask & 12 ? 10 : 5);

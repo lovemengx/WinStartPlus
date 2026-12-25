@@ -7,6 +7,7 @@ namespace plusmenu::ui {
 void Session::unwatchFolders() {
     hideTileName();
     folderHovers.clear();
+    folderMarks.clear();
     folderClicks.clear();
     for (auto& f : folderGrids) {
         f.grid.DragItemsStarting(f.start);
@@ -15,24 +16,29 @@ void Session::unwatchFolders() {
     folderGrids.clear();
 }
 
+std::filesystem::path pinTarget(const Key& key) {
+    auto id = key.substr(7);
+    std::filesystem::path target(id);
+    if (!target.is_absolute() || !_wcsicmp(target.extension().c_str(), L".lnk")) {
+        auto name = target.is_absolute() ? id : L"shell:AppsFolder\\" + id;
+        com_ptr<IShellItem2> app;
+        check_hresult(SHCreateItemFromParsingName(name.c_str(), nullptr, IID_PPV_ARGS(app.put())));
+        constexpr PROPERTYKEY property = INIT_PKEY_Link_TargetParsingPath;
+        PWSTR raw{};
+        check_hresult(app->GetString(property, &raw));
+        std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> path(raw, CoTaskMemFree);
+        if (!path)
+            throw hresult_error(E_FAIL);
+        target = path.get();
+    }
+    return target;
+}
+
 // 只定位目标，不执行快捷方式，也不把启动参数拼进路径。
 static fire_and_forget revealTarget(Key key) {
     try {
         co_await resume_background();
-        auto id = key.substr(7);
-        std::filesystem::path target(id);
-        if (!target.is_absolute() || !_wcsicmp(target.extension().c_str(), L".lnk")) {
-            auto name = target.is_absolute() ? id : L"shell:AppsFolder\\" + id;
-            com_ptr<IShellItem2> app;
-            check_hresult(SHCreateItemFromParsingName(name.c_str(), nullptr, IID_PPV_ARGS(app.put())));
-            constexpr PROPERTYKEY property = INIT_PKEY_Link_TargetParsingPath;
-            PWSTR raw{};
-            check_hresult(app->GetString(property, &raw));
-            std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> path(raw, CoTaskMemFree);
-            if (!path)
-                throw hresult_error(E_FAIL);
-            target = path.get();
-        }
+        auto target = pinTarget(key);
         if (target.is_absolute() && std::filesystem::exists(target)) {
             PIDLIST_ABSOLUTE raw{};
             check_hresult(SHParseDisplayName(target.c_str(), nullptr, &raw, 0, nullptr));
@@ -176,7 +182,7 @@ void Session::menuCommands() {
                 } else
                     icon.Glyph(act == 1 ? L"\uE72B" : act == 2 ? L"\uE72A" : L"\uE74A");
                 fresh.Icon(icon);
-                fresh.IsEnabled(act == 2 ? j + 1 < items.size() : j > 0);
+                fresh.IsEnabled(!state.locked && (act == 2 ? j + 1 < items.size() : j > 0));
                 auto gap = act == 1 ? (j ? j - 1 : 0) : act == 2 ? j + 2 : 0;
                 fresh.Click(handler([group, key, gap](Session& s, auto, auto) {
                     s.state.move(key, group, gap);
@@ -201,8 +207,12 @@ void Session::checkFolder() {
             if (!grid ||
                 std::any_of(folderGrids.begin(), folderGrids.end(), [&](auto& f) { return f.grid == grid; }))
                 continue;
-            auto start = grid.DragItemsStarting(handler([](Session& s, auto, auto) {
+            auto start = grid.DragItemsStarting(handler([](Session& s, auto, DragItemsStartingEventArgs e) {
                 s.restoreClick();
+                if (s.state.locked) {
+                    e.Cancel(true);
+                    return;
+                }
                 if (s.revealAt)
                     s.clearDragSurface();
                 if (s.dragSurface || s.ids.empty() || s.containers.size() != s.ids.size())
@@ -228,6 +238,7 @@ void Session::checkFolder() {
     if (target != activeFolder)
         hideTileName();
     folderHovers.clear();
+    folderMarks.clear();
     folderClicks.clear();
     if (target)
         for (auto& f : folderGrids)

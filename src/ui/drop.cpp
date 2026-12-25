@@ -131,7 +131,7 @@ void Session::installDrag() {
                 s.warmupTicks = 8;
                 s.timer.Interval(std::chrono::milliseconds(16));
             }
-            if (point.Properties().IsLeftButtonPressed()) {
+            if (!s.state.locked && point.Properties().IsLeftButtonPressed()) {
                 s.pressed = key;
                 s.mergeTarget.clear();
                 s.mergeSource.clear();
@@ -151,6 +151,10 @@ void Session::installDrag() {
     }
     auto start = list.DragItemsStarting(handler([](Session& s, auto, DragItemsStartingEventArgs e) {
         s.restoreClick();
+        if (s.state.locked) {
+            e.Cancel(true);
+            return;
+        }
         if (e.Items().Size()) {
             if (s.transition.released || s.revealAt)
                 s.clearDragSurface();

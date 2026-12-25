@@ -12,6 +12,7 @@ void Session::layout() {
     ++generation;
     folders.clearPreviews();
     tileHovers.clear();
+    marks.clear();
     appClicks.clear();
     cells.restore();
     offsets.clear();
@@ -75,7 +76,9 @@ void Session::layout() {
             hint.VerticalAlignment(VerticalAlignment::Top);
             hint.TextAlignment(TextAlignment::Left);
             hint.TextTrimming(TextTrimming::CharacterEllipsis);
-            if (width < 136)
+            if (state.locked)
+                hint.Text(tr(L"布局已锁定", L"Layout locked"));
+            else if (width < 136)
                 hint.Text(tr(L"向上拖动", L"Drag up"));
             else if (!state.groupCount() || width < 320)
                 hint.Text(tr(L"拖到分隔线新建分组", L"Drag to the line to create a group"));
@@ -137,8 +140,7 @@ void Session::layout() {
         {
             styleTile(c);
             watchTileName(c, false);
-            if (!state.runAsAdmin.empty())
-                watchAppClicks(list, c);
+            watchAppClicks(list, c);
             if (state.iconSize() > 32 && !state.previewScale && !state.previewTile)
                 if (auto image = find(c, L"Logo").try_as<Image>())
                     sharpen(weak_from_this(), make_weak(image), ids[i], generation,
