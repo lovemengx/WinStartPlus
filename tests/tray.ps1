@@ -41,6 +41,17 @@ function Invoke-TrayItem([int]$index,[bool]$checked) {
     [MenuMouse]::Button(4)
     Wait-UI 900
 }
+function Confirm-TrayExit([bool]$accept) {
+    $dialog=[StartWindow]::FindWindow('#32770','WinStartPlus - 退出并清理')
+    [uint32]$dialogOwner=0
+    [void][StartWindow]::GetWindowThreadProcessId($dialog,[ref]$dialogOwner)
+    Assert-Menu ($dialog -ne 0 -and $dialogOwner -eq $app.Id) 'Exit confirmation missing'
+    $default=[TrayTest]::SendMessage($dialog,0x400,0,0).ToInt64() -band 0xffff
+    Assert-Menu ($default -eq 2) 'Cancel must be the default'
+    $choice=if($accept){1}else{2}
+    Assert-Menu ([TrayTest]::PostMessage($dialog,0x111,$choice,0)) 'Cannot respond to exit confirmation'
+    Wait-UI 350
+}
 function Test-Brand([bool]$expected) {
     try {
         Open-Menu
@@ -70,6 +81,11 @@ if($ExitAndClean){
     Assert-Menu ($loaded.Count -gt 0) 'No loaded UI DLL'
     $app=Get-MenuProcess
     Invoke-TrayItem 2 $enabled
+    Confirm-TrayExit $false
+    Assert-Menu (!$app.HasExited -and (Get-Process -Id $owner -ErrorAction Ignore)) 'Cancel interrupted Start'
+    Test-Brand $true
+    Invoke-TrayItem 2 $enabled
+    Confirm-TrayExit $true
     Assert-Menu ($app.WaitForExit(6000)) 'Cleanup timed out'
     foreach($module in $loaded){
         Assert-Menu (!(Test-Path -LiteralPath $module)) 'Loaded DLL still present'

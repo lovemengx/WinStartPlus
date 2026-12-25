@@ -197,6 +197,8 @@ bool releaseStartHost() {
 }
 
 void menu() {
+    if (!IsWindowEnabled(window))
+        return;
     enum {
         AutoStart = 1,
         CheckUpdates,
@@ -215,6 +217,14 @@ void menu() {
     auto id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, window, nullptr);
     DestroyMenu(m);
     if (id == ExitAndClean) {
+        auto message = tr(L"确定要退出 WinStartPlus 并清理组件吗？\n\n"
+                          L"开始菜单可能会短暂重启。分组、布局和登录启动设置都会保留。",
+                          L"Exit WinStartPlus and clean up its components?\n\n"
+                          L"Start may restart briefly. Your groups, layout and login settings will be kept.");
+        if (MessageBoxW(window, message,
+                        tr(L"WinStartPlus - 退出并清理", L"WinStartPlus - Exit and clean up"),
+                        MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK)
+            return;
         exitAndClean = true;
         DestroyWindow(window);
     } else if (id == CheckUpdates && canCheck) {
