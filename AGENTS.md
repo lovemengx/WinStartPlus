@@ -47,7 +47,7 @@ Use spaces for indentation in Markdown and align continuation lines with the lis
 
 Keep the version in `src/version.h`. Test update installation in a separate writable directory under `build/`. Use C++ assertions for model tests. Include a regression test with each bug fix when practical. Record the steps and expected results for manual verification. Do not commit user screenshots, app identifiers, exported layouts or local diagnostics.
 
-## GitHub Releases
+## GitHub Releases and Gitee
 
 For every GitHub Release, including prereleases, update `README.md` as part of the release.
 
@@ -55,7 +55,13 @@ For every GitHub Release, including prereleases, update `README.md` as part of t
 - Update both the download link text and the URL to point to that release's `WinStartPlus.exe` asset.
 - Replace the “本次更新” heading and list with the new version and its release notes.
 
-After publishing, verify that the download link works and that the README on GitHub matches the published release.
+Publish a matching [Gitee release](https://gitee.com/lovemengx/WinStartPlus/releases) for every GitHub Release, including prereleases. The Gitee source mirror syncs Git tags but does not publish releases.
+
+- Verify that the same tag points to the same commit on both platforms.
+- Use the same version, title, release notes and prerelease status on both platforms.
+- Build once and upload the same files under the same names to both releases, including `WinStartPlus.exe`. Exclude platform-generated source archives from the comparison.
+
+After publishing, verify that the README on GitHub matches the release and that its download link works. Check both public release pages, download each uploaded asset from both platforms and compare its SHA-256 with the original file. Report any missing or mismatched release or asset and mark the release incomplete until both platforms match.
 
 ## Commits and Pull Requests
 
