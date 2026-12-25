@@ -65,6 +65,6 @@ After publishing, verify that the README on GitHub matches the release and that 
 
 ## Commits and Pull Requests
 
-No Git history is available to establish a commit style. Use short, imperative subjects such as `Document local setup`. Keep each commit focused on one change.
+所有 Git 提交说明的标题和正文均须使用中文。标题应简明扼要，以动词开头，例如“更新本地开发环境说明”。每次提交聚焦一项改动。
 
 In each pull request, explain the change and its purpose, link related issues, and report verification results. Include before-and-after screenshots for visible interface changes.
