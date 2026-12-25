@@ -17,6 +17,7 @@ struct Dialog {
     HWND owner;
     ReviewPoll pollReview;
     bool about = false;
+    std::optional<Confirmation> action{};
     bool zh = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE;
     BOOL dark = FALSE;
     COLORREF background{}, card{}, border{}, text{}, secondary{}, accent{}, accentText{};
@@ -48,7 +49,7 @@ struct Dialog {
         text = dark ? RGB(250, 250, 250) : RGB(26, 29, 33);
         secondary = dark ? RGB(200, 200, 205) : RGB(87, 94, 104);
         brush = CreateSolidBrush(background);
-        if (about)
+        if (about || action)
             cardBrush = CreateSolidBrush(card);
         DWM_WINDOW_CORNER_PREFERENCE corner = DWMWCP_ROUND;
         DwmSetWindowAttribute(w, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
@@ -60,8 +61,8 @@ struct Dialog {
         MONITORINFO m{sizeof(m)};
         GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &m);
         auto work = m.rcWork;
-        int width = std::min(px(572), int(work.right - work.left) - px(32));
-        int height = std::min(px(about ? 412 : 528), int(work.bottom - work.top) - px(32));
+        int width = std::min(px(action ? 464 : 572), int(work.right - work.left) - px(32));
+        int height = std::min(px(action ? 272 : about ? 412 : 528), int(work.bottom - work.top) - px(32));
         SetWindowPos(w, nullptr, (work.right + work.left - width) / 2, (work.top + work.bottom - height) / 2,
                      width, height, SWP_NOZORDER);
         RECT r{};
@@ -70,9 +71,10 @@ struct Dialog {
             MoveWindow(GetDlgItem(w, id), x, y, width, height, FALSE);
         };
         int pad = px(22);
-        move(202, px(78), px(16), r.right - px(94), px(30));
-        move(204, px(79), px(48), r.right - px(94), px(22));
-        panel = {pad, px(about ? 86 : 108), r.right - pad, r.bottom - px(78)};
+        move(202, px(78), px(action ? 26 : 16), r.right - px(94), px(30));
+        if (!action)
+            move(204, px(79), px(48), r.right - px(94), px(22));
+        panel = {pad, px(action ? 82 : about ? 86 : 108), r.right - pad, r.bottom - px(78)};
         int inset = px(16);
         int left = panel.left + inset, inside = panel.right - panel.left - 2 * inset;
         if (about) {
@@ -82,8 +84,12 @@ struct Dialog {
             move(214, left, panel.bottom - px(44), inside, px(28));
             move(IDOK, r.right - pad - px(116), r.bottom - px(58), px(116), px(36));
         } else {
-            move(205, px(79), px(71), r.right - px(94), px(22));
-            move(203, left, panel.top + inset, inside, panel.bottom - panel.top - 2 * inset);
+            if (action)
+                move(211, left, panel.top + inset, inside, panel.bottom - panel.top - 2 * inset);
+            else {
+                move(205, px(79), px(71), r.right - px(94), px(22));
+                move(203, left, panel.top + inset, inside, panel.bottom - panel.top - 2 * inset);
+            }
             int half = (r.right - 2 * pad - px(10)) / 2;
             move(IDCANCEL, pad, r.bottom - px(58), half, px(36));
             move(IDOK, r.right - pad - half, r.bottom - px(58), half, px(36));
@@ -95,6 +101,10 @@ struct Dialog {
         title = font(21, FW_SEMIBOLD);
         regular = font(14, FW_NORMAL);
         SendDlgItemMessageW(w, 202, WM_SETFONT, WPARAM(title), FALSE);
+        if (action) {
+            SendDlgItemMessageW(w, 211, WM_SETFONT, WPARAM(regular), FALSE);
+            return;
+        }
         SendDlgItemMessageW(w, 204, WM_SETFONT, WPARAM(regular), FALSE);
         if (about) {
             LOGFONTW lf{};
@@ -105,6 +115,28 @@ struct Dialog {
                 SendDlgItemMessageW(w, id, WM_SETFONT, WPARAM(regular), FALSE);
         } else
             SendDlgItemMessageW(w, 205, WM_SETFONT, WPARAM(regular), FALSE);
+    }
+    void fillConfirmation(HWND w) {
+        if (*action == Confirmation::DisableStartup) {
+            SetWindowTextW(w, zh ? L"WinStartPlus - 登录时启动" : L"WinStartPlus - Start at login");
+            SetDlgItemTextW(w, 202, zh ? L"关闭“登录时启动”？" : L"Turn off Start at login?");
+            SetDlgItemTextW(w, 211,
+                            zh ? L"下次登录 Windows 时，WinStartPlus 将不再自动启动。\r\n本次运行不受影响。"
+                               : L"WinStartPlus will keep running now, but won't start automatically the "
+                                 L"next time you sign in.");
+            SetDlgItemTextW(w, IDOK, zh ? L"关闭自动启动" : L"Turn off");
+        } else {
+            SetWindowTextW(w, zh ? L"WinStartPlus - 退出并清理" : L"WinStartPlus - Exit and clean up");
+            SetDlgItemTextW(w, 202, zh ? L"退出并清理组件？" : L"Exit and clean up?");
+            SetDlgItemTextW(
+                w, 211,
+                zh ? L"清理组件时，开始菜单可能会短暂重启。\r\n你的分组、布局和登录启动设置都会保留。"
+                   : L"Start may restart briefly during cleanup. Your groups, layout and login settings will "
+                     L"be kept.");
+            SetDlgItemTextW(w, IDOK, zh ? L"退出并清理" : L"Exit and clean up");
+        }
+        SetDlgItemTextW(w, IDCANCEL, zh ? L"取消" : L"Cancel");
+        SendMessageW(w, DM_SETDEFID, IDCANCEL, 0);
     }
     void fillAbout(HWND w) {
         SetWindowTextW(w, zh ? L"关于此软件" : L"About WinStartPlus");
@@ -250,7 +282,9 @@ INT_PTR CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) noexcept try 
         SetWindowLongPtrW(w, DWLP_USER, lp);
         d->theme(w);
         d->layout(w);
-        if (d->about)
+        if (d->action)
+            d->fillConfirmation(w);
+        else if (d->about)
             d->fillAbout(w);
         else {
             d->fill(w);
@@ -326,6 +360,13 @@ INT_PTR CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) noexcept try 
     return TRUE;
 }
 } // namespace
+
+bool confirm(HWND owner, Confirmation action) {
+    const Releases empty;
+    Dialog d{empty, owner, nullptr, false, action};
+    return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(220), owner, procedure, LPARAM(&d)) ==
+           IDOK;
+}
 
 void showAbout(HWND owner) {
     const Releases empty;

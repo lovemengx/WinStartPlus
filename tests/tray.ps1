@@ -4,6 +4,8 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class TrayTest {
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog,int id);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h,System.Text.StringBuilder text,int size);
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h,uint msg,int w,int l);
     [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr menu);
     [DllImport("user32.dll")] public static extern uint GetMenuState(IntPtr menu,uint index,uint flags);
@@ -51,6 +53,13 @@ function Confirm-TrayAction([string]$action,[bool]$accept) {
     Assert-Menu ($dialog -ne 0 -and $dialogOwner -eq $app.Id) "Confirmation missing for $action"
     $default=[TrayTest]::SendMessage($dialog,0x400,0,0).ToInt64() -band 0xffff
     Assert-Menu ($default -eq 2) 'Cancel must be the default'
+    $expected=if($action -eq '登录时启动'){'关闭自动启动'}else{'退出并清理'}
+    $labels=foreach($id in 1,2){
+        $label=[Text.StringBuilder]::new(64)
+        [void][TrayTest]::GetWindowText([TrayTest]::GetDlgItem($dialog,$id),$label,64)
+        $label.ToString()
+    }
+    Assert-Menu ($labels[0] -eq $expected -and $labels[1] -eq '取消') "Unexpected confirmation buttons for $action"
     $choice=if($accept){1}else{2}
     Assert-Menu ([TrayTest]::PostMessage($dialog,0x111,$choice,0)) 'Cannot respond to confirmation'
     Wait-UI 350

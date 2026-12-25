@@ -221,13 +221,7 @@ void menu() {
     auto id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, window, nullptr);
     DestroyMenu(m);
     if (id == ExitAndClean) {
-        auto message = tr(L"确定要退出 WinStartPlus 并清理组件吗？\n\n"
-                          L"开始菜单可能会短暂重启。分组、布局和登录启动设置都会保留。",
-                          L"Exit WinStartPlus and clean up its components?\n\n"
-                          L"Start may restart briefly. Your groups, layout and login settings will be kept.");
-        if (MessageBoxW(window, message,
-                        tr(L"WinStartPlus - 退出并清理", L"WinStartPlus - Exit and clean up"),
-                        MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK)
+        if (!plusmenu::update::confirm(window, plusmenu::update::Confirmation::ExitAndClean))
             return;
         exitAndClean = true;
         DestroyWindow(window);
@@ -236,13 +230,7 @@ void menu() {
     } else if (id == About) {
         plusmenu::update::showAbout(window);
     } else if (id == AutoStart) {
-        if (enabled && MessageBoxW(window,
-                                   tr(L"确定要关闭“登录时启动”吗？\n\n下次登录 Windows 时，WinStartPlus "
-                                      L"将不再自动运行。当前运行不受影响。",
-                                      L"Turn off Start at login?\n\nWinStartPlus will keep running now, but "
-                                      L"will not start automatically the next time you sign in."),
-                                   tr(L"WinStartPlus - 登录时启动", L"WinStartPlus - Start at login"),
-                                   MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) != IDOK)
+        if (enabled && !plusmenu::update::confirm(window, plusmenu::update::Confirmation::DisableStartup))
             return;
         if (plusmenu::startup::setEnabled(!enabled))
             MessageBoxW(window, tr(L"无法更新登录启动设置。", L"Failed to update login preference."),

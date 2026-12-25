@@ -11,6 +11,11 @@ enum class Refresh {
     Withdrawn
 };
 using ReviewPoll = Refresh (*)(HWND);
+enum class Confirmation {
+    DisableStartup,
+    ExitAndClean
+};
+bool confirm(HWND owner, Confirmation action);
 void showAbout(HWND owner);
 INT_PTR showDialog(HWND owner, const Releases& releases, ReviewPoll pollReview);
 } // namespace plusmenu::update
