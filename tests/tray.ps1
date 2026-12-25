@@ -25,9 +25,12 @@ function Invoke-TrayItem([int]$index,[bool]$checked) {
 
     $menu=[TrayTest]::SendMessage($popup,0x1e1,0,0)
     $rect=[TrayTest+Rect]::new()
-    Assert-Menu ([TrayTest]::GetMenuItemCount($menu) -eq 3) 'Expected exactly three commands'
-    $names='登录时启动','检查新版本','退出并清理'
-    foreach($i in 0,1,2){
+    Assert-Menu ([TrayTest]::GetMenuItemCount($menu) -eq 6) 'Expected four commands and two separators'
+    $names='登录时启动','','检查新版本','关于此软件','','退出并清理'
+    foreach($i in 1,4){
+        Assert-Menu (([TrayTest]::GetMenuState($menu,$i,0x400) -band 0x800) -ne 0) 'Missing separator'
+    }
+    foreach($i in 0,2,3,5){
         $label=[Text.StringBuilder]::new(64)
         [void][TrayTest]::GetMenuString($menu,$i,$label,64,0x400)
         Assert-Menu ($label.ToString() -eq $names[$i]) "Unexpected command $label"
@@ -41,15 +44,15 @@ function Invoke-TrayItem([int]$index,[bool]$checked) {
     [MenuMouse]::Button(4)
     Wait-UI 900
 }
-function Confirm-TrayExit([bool]$accept) {
-    $dialog=[StartWindow]::FindWindow('#32770','WinStartPlus - 退出并清理')
+function Confirm-TrayAction([string]$action,[bool]$accept) {
+    $dialog=[StartWindow]::FindWindow('#32770',"WinStartPlus - $action")
     [uint32]$dialogOwner=0
     [void][StartWindow]::GetWindowThreadProcessId($dialog,[ref]$dialogOwner)
-    Assert-Menu ($dialog -ne 0 -and $dialogOwner -eq $app.Id) 'Exit confirmation missing'
+    Assert-Menu ($dialog -ne 0 -and $dialogOwner -eq $app.Id) "Confirmation missing for $action"
     $default=[TrayTest]::SendMessage($dialog,0x400,0,0).ToInt64() -band 0xffff
     Assert-Menu ($default -eq 2) 'Cancel must be the default'
     $choice=if($accept){1}else{2}
-    Assert-Menu ([TrayTest]::PostMessage($dialog,0x111,$choice,0)) 'Cannot respond to exit confirmation'
+    Assert-Menu ([TrayTest]::PostMessage($dialog,0x111,$choice,0)) 'Cannot respond to confirmation'
     Wait-UI 350
 }
 function Test-Brand([bool]$expected) {
@@ -75,17 +78,17 @@ $state=(Get-ItemProperty $approval -ErrorAction SilentlyContinue).WinStartPlus
 Assert-Menu (!$state -or $state[0] -notin 3,7) 'Startup disabled in Windows'
 $original=(Get-FileHash $layoutFile).Hash
 Test-Brand $true
+$app=Get-MenuProcess
 if($ExitAndClean){
     $cache=Split-Path $layoutFile
     $loaded=@((Get-Process -Id $owner).Modules | Where-Object FileName -like "$cache\WinStartPlus-*.dll" | ForEach-Object FileName)
     Assert-Menu ($loaded.Count -gt 0) 'No loaded UI DLL'
-    $app=Get-MenuProcess
-    Invoke-TrayItem 2 $enabled
-    Confirm-TrayExit $false
+    Invoke-TrayItem 5 $enabled
+    Confirm-TrayAction '退出并清理' $false
     Assert-Menu (!$app.HasExited -and (Get-Process -Id $owner -ErrorAction Ignore)) 'Cancel interrupted Start'
     Test-Brand $true
-    Invoke-TrayItem 2 $enabled
-    Confirm-TrayExit $true
+    Invoke-TrayItem 5 $enabled
+    Confirm-TrayAction '退出并清理' $true
     Assert-Menu ($app.WaitForExit(6000)) 'Cleanup timed out'
     foreach($module in $loaded){
         Assert-Menu (!(Test-Path -LiteralPath $module)) 'Loaded DLL still present'
@@ -96,9 +99,32 @@ if($ExitAndClean){
     return
 }
 try {
+    Invoke-TrayItem 3 $enabled
+    $about=[StartWindow]::FindWindow('#32770','关于此软件')
+    [uint32]$aboutOwner=0
+    [void][StartWindow]::GetWindowThreadProcessId($about,[ref]$aboutOwner)
+    Assert-Menu ($about -ne 0 -and $aboutOwner -eq $app.Id) 'About dialog missing'
+    try {
+        $dialog=[System.Windows.Automation.AutomationElement]::FromHandle($about)
+        $controls=$dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+        $labels=@($controls | ForEach-Object {$_.Current.Name})
+        foreach($site in 'github.com','gitee.com'){
+            Assert-Menu ("https://$site/lovemengx/WinStartPlus" -in $labels) "Missing $site link"
+        }
+        Assert-Menu ([bool]($labels -match '磁贴分组')) 'Feature summary missing'
+    } finally {
+        [void][TrayTest]::PostMessage($about,0x10,0,0)
+        Wait-UI 350
+    }
     foreach($checked in $enabled,(!$enabled)){
         Invoke-TrayItem 0 $checked
-        if($checked){Assert-Menu ($null -eq (Get-StartupCommand)) 'Startup still registered'}
+        if($checked){
+            Confirm-TrayAction '登录时启动' $false
+            Assert-Menu ((Get-StartupCommand) -ceq $command) 'Cancel modified startup'
+            Invoke-TrayItem 0 $true
+            Confirm-TrayAction '登录时启动' $true
+            Assert-Menu ($null -eq (Get-StartupCommand)) 'Startup still registered'
+        }
         else{Assert-Menu ((Get-StartupCommand) -ceq $command) 'Wrong startup command'}
     }
     $app=Get-MenuProcess

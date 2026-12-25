@@ -1,6 +1,7 @@
 #include "dialog.h"
 #include "../identity.h"
 #include <dwmapi.h>
+#include <shellapi.h>
 #include <richedit.h>
 #include <algorithm>
 #undef GetCurrentTime
@@ -9,19 +10,24 @@
 
 namespace plusmenu::update {
 namespace {
+constexpr wchar_t github[] = L"https://github.com/lovemengx/WinStartPlus";
+constexpr wchar_t gitee[] = L"https://gitee.com/lovemengx/WinStartPlus";
 struct Dialog {
     const Releases& releases;
     HWND owner;
     ReviewPoll pollReview;
+    bool about = false;
     bool zh = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE;
     BOOL dark = FALSE;
     COLORREF background{}, card{}, border{}, text{}, secondary{}, accent{}, accentText{};
-    HBRUSH brush{};
-    HFONT title{}, regular{};
+    HBRUSH brush{}, cardBrush{};
+    HFONT title{}, regular{}, link{};
     UINT dpi{};
     RECT panel{};
     ~Dialog() {
         DeleteObject(brush);
+        DeleteObject(cardBrush);
+        DeleteObject(link);
         DeleteObject(title);
         DeleteObject(regular);
     }
@@ -42,6 +48,8 @@ struct Dialog {
         text = dark ? RGB(250, 250, 250) : RGB(26, 29, 33);
         secondary = dark ? RGB(200, 200, 205) : RGB(87, 94, 104);
         brush = CreateSolidBrush(background);
+        if (about)
+            cardBrush = CreateSolidBrush(card);
         DWM_WINDOW_CORNER_PREFERENCE corner = DWMWCP_ROUND;
         DwmSetWindowAttribute(w, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
         DwmSetWindowAttribute(w, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
@@ -53,7 +61,7 @@ struct Dialog {
         GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &m);
         auto work = m.rcWork;
         int width = std::min(px(572), int(work.right - work.left) - px(32));
-        int height = std::min(px(528), int(work.bottom - work.top) - px(32));
+        int height = std::min(px(about ? 412 : 528), int(work.bottom - work.top) - px(32));
         SetWindowPos(w, nullptr, (work.right + work.left - width) / 2, (work.top + work.bottom - height) / 2,
                      width, height, SWP_NOZORDER);
         RECT r{};
@@ -64,14 +72,22 @@ struct Dialog {
         int pad = px(22);
         move(202, px(78), px(16), r.right - px(94), px(30));
         move(204, px(79), px(48), r.right - px(94), px(22));
-        move(205, px(79), px(71), r.right - px(94), px(22));
-        panel = {pad, px(108), r.right - pad, r.bottom - px(78)};
+        panel = {pad, px(about ? 86 : 108), r.right - pad, r.bottom - px(78)};
         int inset = px(16);
-        move(203, panel.left + inset, panel.top + inset, panel.right - panel.left - 2 * inset,
-             panel.bottom - panel.top - 2 * inset);
-        int half = (r.right - 2 * pad - px(10)) / 2;
-        move(IDCANCEL, pad, r.bottom - px(58), half, px(36));
-        move(IDOK, r.right - pad - half, r.bottom - px(58), half, px(36));
+        int left = panel.left + inset, inside = panel.right - panel.left - 2 * inset;
+        if (about) {
+            move(211, left, panel.top + inset, inside, panel.bottom - panel.top - px(124));
+            move(212, left, panel.bottom - px(100), inside, px(22));
+            move(213, left, panel.bottom - px(74), inside, px(28));
+            move(214, left, panel.bottom - px(44), inside, px(28));
+            move(IDOK, r.right - pad - px(116), r.bottom - px(58), px(116), px(36));
+        } else {
+            move(205, px(79), px(71), r.right - px(94), px(22));
+            move(203, left, panel.top + inset, inside, panel.bottom - panel.top - 2 * inset);
+            int half = (r.right - 2 * pad - px(10)) / 2;
+            move(IDCANCEL, pad, r.bottom - px(58), half, px(36));
+            move(IDOK, r.right - pad - half, r.bottom - px(58), half, px(36));
+        }
         auto font = [&](int size, int weight) {
             return CreateFontW(-px(size), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY,
                                0, zh ? L"Microsoft YaHei UI" : L"Segoe UI");
@@ -80,7 +96,31 @@ struct Dialog {
         regular = font(14, FW_NORMAL);
         SendDlgItemMessageW(w, 202, WM_SETFONT, WPARAM(title), FALSE);
         SendDlgItemMessageW(w, 204, WM_SETFONT, WPARAM(regular), FALSE);
-        SendDlgItemMessageW(w, 205, WM_SETFONT, WPARAM(regular), FALSE);
+        if (about) {
+            LOGFONTW lf{};
+            GetObjectW(regular, sizeof(lf), &lf);
+            lf.lfUnderline = TRUE;
+            link = CreateFontIndirectW(&lf);
+            for (int id : {211, 212, 213, 214})
+                SendDlgItemMessageW(w, id, WM_SETFONT, WPARAM(regular), FALSE);
+        } else
+            SendDlgItemMessageW(w, 205, WM_SETFONT, WPARAM(regular), FALSE);
+    }
+    void fillAbout(HWND w) {
+        SetWindowTextW(w, zh ? L"关于此软件" : L"About WinStartPlus");
+        SetDlgItemTextW(w, 202, L"WinStartPlus");
+        SetDlgItemTextW(w, 204, L"v" WSP_WIDE(WSP_VERSION_TEXT) L"   ·   Windows 11 x64");
+        SetDlgItemTextW(w, 211,
+                        zh ? L"WinStartPlus 为 Windows 11 "
+                             L"开始菜单添加磁贴分组。你可以拖动磁贴整理常用应用，调整菜单和图标大小，或隐藏应"
+                             L"用名称。搜索、账户和电源按钮仍由 Windows 提供。"
+                           : L"Organize pinned apps in the Windows 11 Start menu with tile groups. Drag "
+                             L"tiles, resize the menu and icons, or hide app names. Windows still handles "
+                             L"search, account and power controls.");
+        SetDlgItemTextW(w, 212, zh ? L"项目仓库" : L"Project repositories");
+        SetDlgItemTextW(w, 213, github);
+        SetDlgItemTextW(w, 214, gitee);
+        SetDlgItemTextW(w, IDOK, zh ? L"关闭" : L"Close");
     }
     void fill(HWND w) {
         SetWindowTextW(w, zh ? L"WinStartPlus 软件更新" : L"WinStartPlus update");
@@ -172,6 +212,18 @@ struct Dialog {
         auto dc = item.hDC;
         int old = SaveDC(dc);
         auto r = item.rcItem;
+        if (item.CtlID == 213 || item.CtlID == 214) {
+            FillRect(dc, &r, cardBrush);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, item.itemState & ODS_SELECTED ? text : accent);
+            SelectObject(dc, link);
+            DrawTextW(dc, item.CtlID == 213 ? github : gitee, -1, &r,
+                      DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            if ((item.itemState & (ODS_FOCUS | ODS_NOFOCUSRECT)) == ODS_FOCUS)
+                DrawFocusRect(dc, &r);
+            RestoreDC(dc, old);
+            return;
+        }
         bool primary = item.CtlID == IDOK && !(item.itemState & ODS_DISABLED);
         FillRect(dc, &r, brush);
         if (item.itemState & ODS_SELECTED)
@@ -198,15 +250,19 @@ INT_PTR CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) noexcept try 
         SetWindowLongPtrW(w, DWLP_USER, lp);
         d->theme(w);
         d->layout(w);
-        d->fill(w);
-        d->status(w, d->pollReview ? Refresh::Pending : Refresh::Unchanged);
-        if (d->pollReview && !SetTimer(w, 1, 100, nullptr)) {
-            d->pollReview = nullptr;
-            d->status(w, Refresh::Failed);
+        if (d->about)
+            d->fillAbout(w);
+        else {
+            d->fill(w);
+            d->status(w, d->pollReview ? Refresh::Pending : Refresh::Unchanged);
+            if (d->pollReview && !SetTimer(w, 1, 100, nullptr)) {
+                d->pollReview = nullptr;
+                d->status(w, Refresh::Failed);
+            }
         }
         ShowWindow(w, SW_SHOW);
         SetForegroundWindow(w);
-        SetFocus(GetDlgItem(w, IDCANCEL));
+        SetFocus(GetDlgItem(w, d->about ? IDOK : IDCANCEL));
         return FALSE;
     }
     if (!d)
@@ -225,7 +281,12 @@ INT_PTR CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) noexcept try 
         return FALSE;
     case WM_CTLCOLORSTATIC: {
         auto dc = HDC(wp);
-        SetTextColor(dc, GetDlgCtrlID(HWND(lp)) == 202 ? d->text : d->secondary);
+        auto id = GetDlgCtrlID(HWND(lp));
+        SetTextColor(dc, id == 202 || id == 211 ? d->text : d->secondary);
+        if (id == 211 || id == 212) {
+            SetBkColor(dc, d->card);
+            return INT_PTR(d->cardBrush);
+        }
         SetBkColor(dc, d->background);
         return INT_PTR(d->brush);
     }
@@ -235,7 +296,20 @@ INT_PTR CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) noexcept try 
     case WM_DRAWITEM:
         d->button(*reinterpret_cast<DRAWITEMSTRUCT*>(lp));
         return TRUE;
+    case WM_SETCURSOR:
+        if (d->about && (GetDlgCtrlID(HWND(wp)) == 213 || GetDlgCtrlID(HWND(wp)) == 214)) {
+            SetCursor(LoadCursorW(nullptr, IDC_HAND));
+            return TRUE;
+        }
+        return FALSE;
     case WM_COMMAND:
+        if (d->about && (LOWORD(wp) == 213 || LOWORD(wp) == 214) && HIWORD(wp) == BN_CLICKED) {
+            auto url = LOWORD(wp) == 213 ? github : gitee;
+            if (INT_PTR(ShellExecuteW(w, L"open", url, nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+                MessageBoxW(w, url, d->zh ? L"无法打开仓库，请手动访问" : L"Could not open repository",
+                            MB_ICONWARNING);
+            return TRUE;
+        }
         if (LOWORD(wp) != IDOK && LOWORD(wp) != IDCANCEL)
             return FALSE;
         if (LOWORD(wp) == IDOK && !IsWindowEnabled(GetDlgItem(w, IDOK)))
@@ -252,6 +326,12 @@ INT_PTR CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) noexcept try 
     return TRUE;
 }
 } // namespace
+
+void showAbout(HWND owner) {
+    const Releases empty;
+    Dialog d{empty, owner, nullptr, true};
+    DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(210), owner, procedure, LPARAM(&d));
+}
 
 INT_PTR showDialog(HWND owner, const Releases& releases, ReviewPoll pollReview) {
     static auto rich = LoadLibraryExW(L"Msftedit.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);

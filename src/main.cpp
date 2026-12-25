@@ -3,6 +3,7 @@
 #include "platform/dll-cache.h"
 #include "identity.h"
 #include "update/controller.h"
+#include "update/dialog.h"
 #include "update/installer.h"
 #include "update/elevation.h"
 #include <xamlom.h>
@@ -201,14 +202,18 @@ void menu() {
     enum {
         AutoStart = 1,
         CheckUpdates,
+        About,
         ExitAndClean
     };
     auto m = CreatePopupMenu();
     const bool enabled = plusmenu::startup::enabled();
     AppendMenuW(m, MF_STRING | (enabled ? MF_CHECKED : 0), AutoStart, tr(L"登录时启动", L"Start at login"));
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     const bool canCheck = !preview && plusmenu::update::canCheckNow();
     AppendMenuW(m, MF_STRING | (canCheck ? MF_ENABLED : MF_GRAYED), CheckUpdates,
                 tr(L"检查新版本", L"Check for updates"));
+    AppendMenuW(m, MF_STRING, About, tr(L"关于此软件", L"About WinStartPlus"));
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, ExitAndClean, tr(L"退出并清理", L"Exit and clean up"));
     POINT pt{};
     GetCursorPos(&pt);
@@ -228,7 +233,17 @@ void menu() {
         DestroyWindow(window);
     } else if (id == CheckUpdates && canCheck) {
         plusmenu::update::checkNow(window, showNotice);
+    } else if (id == About) {
+        plusmenu::update::showAbout(window);
     } else if (id == AutoStart) {
+        if (enabled && MessageBoxW(window,
+                                   tr(L"确定要关闭“登录时启动”吗？\n\n下次登录 Windows 时，WinStartPlus "
+                                      L"将不再自动运行。当前运行不受影响。",
+                                      L"Turn off Start at login?\n\nWinStartPlus will keep running now, but "
+                                      L"will not start automatically the next time you sign in."),
+                                   tr(L"WinStartPlus - 登录时启动", L"WinStartPlus - Start at login"),
+                                   MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) != IDOK)
+            return;
         if (plusmenu::startup::setEnabled(!enabled))
             MessageBoxW(window, tr(L"无法更新登录启动设置。", L"Failed to update login preference."),
                         L"WinStartPlus", MB_ICONERROR);

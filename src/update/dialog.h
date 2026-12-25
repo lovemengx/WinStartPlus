@@ -11,5 +11,6 @@ enum class Refresh {
     Withdrawn
 };
 using ReviewPoll = Refresh (*)(HWND);
+void showAbout(HWND owner);
 INT_PTR showDialog(HWND owner, const Releases& releases, ReviewPoll pollReview);
 } // namespace plusmenu::update
