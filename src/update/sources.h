@@ -28,6 +28,7 @@ struct Response {
     size_t length = 0;
 };
 using Fetch = std::function<Response(Source, Kind, const std::wstring&, size_t)>;
+// 检测会并发复制调用 fetch，慢请求可能在返回后结束，捕获的数据须自持有。
 Releases checkFrom(Version current, const Fetch& fetch);
 std::string downloadFrom(const Release& release, const Fetch& fetch);
 } // namespace plusmenu::update::sources

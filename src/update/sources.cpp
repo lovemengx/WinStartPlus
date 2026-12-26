@@ -1,6 +1,12 @@
 #include "sources.h"
+#include <chrono>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
 #include <stdexcept>
+#include <thread>
 #include <utility>
+#include <winrt/base.h>
 
 namespace plusmenu::update::sources {
 namespace {
@@ -10,9 +16,11 @@ std::wstring prefix(Source source) {
 }
 
 // 每次切换来源都从第一页重新读取，避免混合不同时间的发布列表。
-Releases read(Source source, Version current, const Fetch& fetch) {
+Releases read(Source source, Version current, const Fetch& fetch, std::stop_token stop) {
     Releases all;
     for (int page = 1; page <= 20; ++page) {
+        if (stop.stop_requested())
+            break;
         auto url = source.api() + L"?per_page=100&page=" + std::to_wstring(page);
         auto response = fetch(source, Kind::Metadata, url, maxPage);
         if (parsePage(response.bytes, {}, all, source.gitee()) >= 100)
@@ -25,7 +33,7 @@ Releases read(Source source, Version current, const Fetch& fetch) {
                 item.second.source = source.host;
         if (!all.empty()) {
             auto& latest = all.begin()->second;
-            if (source.gitee() && !latest.digest.empty()) {
+            if (source.gitee() && !latest.digest.empty() && !stop.stop_requested()) {
                 // Gitee 列表不含附件大小。即使 CDN 暂时不可用也保留版本提醒，禁止未校验安装。
                 try {
                     latest.size = fetch(source, Kind::Size, source.asset(latest.tag), 0).length;
@@ -82,15 +90,58 @@ bool Source::allows(std::wstring_view domain, bool package) const {
 }
 
 Releases checkFrom(Version current, const Fetch& fetch) {
+    struct Race {
+        std::mutex mutex;
+        std::condition_variable changed;
+        size_t pending = std::size(order);
+        std::optional<Releases> best;
+        std::stop_source stop;
+
+        static auto priority(const Releases& releases) {
+            if (releases.empty())
+                return std::pair{Version{}, false};
+            const auto& [version, release] = *releases.begin();
+            return std::pair{version, release.installable()};
+        }
+
+        void finish(std::optional<Releases> result) {
+            std::lock_guard lock(mutex);
+            if (stop.stop_requested())
+                return;
+            --pending;
+            // 同版本保留先到的完整结果。不同版本不混合说明，避免缓存落后的线路抢先报旧版。
+            if (result && (!best || priority(*result) > priority(*best)))
+                best = std::move(result);
+            changed.notify_one();
+        }
+    };
+    auto race = std::make_shared<Race>();
     for (Source source : order) {
         try {
-            return read(source, current, fetch);
+            std::thread([race, current, source, fetch] {
+                try {
+                    winrt::init_apartment();
+                    struct Apartment {
+                        ~Apartment() {
+                            winrt::uninit_apartment();
+                        }
+                    } apartment;
+                    race->finish(read(source, current, fetch, race->stop.get_token()));
+                } catch (...) {
+                    race->finish(std::nullopt);
+                }
+            }).detach();
         } catch (...) {
-            if (source.gitee())
-                throw;
+            race->finish(std::nullopt);
         }
     }
-    throw std::runtime_error("No release source");
+    std::unique_lock lock(race->mutex);
+    race->changed.wait(lock, [&] { return race->best || !race->pending; });
+    if (!race->best)
+        throw std::runtime_error("No release source");
+    race->changed.wait_for(lock, std::chrono::milliseconds(300), [&] { return !race->pending; });
+    race->stop.request_stop();
+    return std::move(*race->best);
 }
 
 std::string downloadFrom(const Release& r, const Fetch& fetch) {

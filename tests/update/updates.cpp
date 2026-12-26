@@ -2,6 +2,8 @@
 #include "../../src/identity.h"
 #include "../../src/update/elevation.h"
 #include "../../src/update/sources.h"
+#include <future>
+#include <thread>
 #include <stdexcept>
 #include <cassert>
 #include <fstream>
@@ -14,39 +16,58 @@ static void testSources() {
     const std::string page = R"([{"tag_name":"v0.5.18"},)" + item + "]";
     const std::wstring_view hosts[]{
         L"", L"gh-proxy.com", L"gh-proxy.org", L"v4.gh-proxy.org", L"cdn.gh-proxy.org", L"gitee.com"};
-    int attempt = 0;
     auto releases =
-        checkFrom({0, 5, 17}, [&](Source site, Kind kind, const std::wstring& url, size_t) -> Response {
+        checkFrom({0, 5, 17}, [page](Source site, Kind kind, const std::wstring& url, size_t) -> Response {
             if (kind == Kind::Size) {
                 assert(site.gitee() && url == L"https://gitee.com/lovemengx/WinStartPlus/releases/download/"
                                               L"v0.5.19/WinStartPlus.exe");
                 return {{}, 3};
             }
-            assert(site.host == hosts[attempt++]);
             if (site.gitee())
                 return {page};
             if (!site.proxy())
                 throw std::runtime_error("offline");
             assert(url ==
                    L"https://" + std::wstring(site.host) + L"/" + github.api() + L"?per_page=100&page=1");
-            if (attempt == 2)
+            if (site.host == order[1].host)
                 return {"<html>denied</html>"};
-            if (attempt == 3)
+            if (site.host == order[2].host)
                 return {"[]"};
             return {page}; // 缺少 GitHub 附件摘要，继续尝试下一来源。
         });
-    assert(attempt == 6 && releases.size() == 2);
+    assert(releases.size() == 2);
     auto r = releases.begin()->second;
     assert(r.tag == L"v0.5.19" && r.source == L"gitee.com" && r.notes == L"• 升级\r\n");
     assert(r.size == 3 && r.digest == sha256("abc") && r.installable());
-    assert(checkFrom({0, 5, 19}, [&](Source site, Kind, const std::wstring&, size_t) -> Response {
-               assert(site.host.empty());
+    assert(checkFrom({0, 5, 19}, [page](Source, Kind, const std::wstring&, size_t) -> Response {
                return {page};
            }).empty());
+    // 直连一直等待，最快代理返回旧缓存，下一条有效线路应胜出，不等待直连超时。
+    using namespace std::chrono_literals;
+    std::promise<void> unblock;
+    auto gate = unblock.get_future().share();
+    const std::string valid =
+        R"([{"tag_name":"v0.5.20","assets":[{"name":"WinStartPlus.exe","state":"uploaded","size":3,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}]}])";
+    auto winner = checkFrom({0, 5, 19},
+                            [gate, page, valid](Source site, Kind, const std::wstring&, size_t) -> Response {
+                                if (site.host.empty()) {
+                                    assert(gate.wait_for(5s) == std::future_status::ready);
+                                    return {valid};
+                                }
+                                if (site.host == order[1].host)
+                                    return {page};
+                                if (site.host == order[2].host || site.host == order[3].host) {
+                                    std::this_thread::sleep_for(site.host == order[3].host ? 25ms : 150ms);
+                                    return {valid};
+                                }
+                                return {"[]"};
+                            });
+    unblock.set_value();
+    assert(winner.size() == 1 && winner.begin()->second.source == order[3].host);
     assert(!github.allows(L"gh-proxy.org", true) && !gitee.allows(L"foruda.gitee.com", false));
     assert(!order[1].allows(L"gh-proxy.com.invalid", true));
     assert(gitee.allows(L"foruda.gitee.com", true));
-    attempt = 0;
+    int attempt = 0;
     auto data = downloadFrom(r, [&](Source site, Kind kind, const std::wstring& url, size_t) -> Response {
         if (kind == Kind::Metadata) {
             assert(url.ends_with(L"/tags/v0.5.19"));
