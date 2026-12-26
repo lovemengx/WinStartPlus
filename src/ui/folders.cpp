@@ -1,17 +1,18 @@
 #include "session.h"
+#include "../platform/cleanup.h"
 #include "../core/app-menu.h"
 #include <propkey.h>
 
 namespace plusmenu::ui {
 
 void Session::unwatchFolders() {
-    hideTileName();
+    tryCleanup([&] { hideTileName(); });
     folderHovers.clear();
     folderMarks.clear();
     folderClicks.clear();
     for (auto& f : folderGrids) {
-        f.grid.DragItemsStarting(f.start);
-        f.grid.DragItemsCompleted(f.stop);
+        tryCleanup([&] { f.grid.DragItemsStarting(f.start); });
+        tryCleanup([&] { f.grid.DragItemsCompleted(f.stop); });
     }
     folderGrids.clear();
 }

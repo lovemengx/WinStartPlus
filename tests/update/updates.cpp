@@ -16,8 +16,9 @@ static void testSources() {
     const std::string page = R"([{"tag_name":"v0.5.18"},)" + item + "]";
     const std::wstring_view hosts[]{
         L"", L"gh-proxy.com", L"gh-proxy.org", L"v4.gh-proxy.org", L"cdn.gh-proxy.org", L"gitee.com"};
-    auto releases =
-        checkFrom({0, 5, 17}, [page](Source site, Kind kind, const std::wstring& url, size_t) -> Response {
+    auto releases = checkFrom(
+        {0, 5, 17},
+        [page](Source site, Kind kind, const std::wstring& url, size_t, std::stop_token) -> Response {
             if (kind == Kind::Size) {
                 assert(site.gitee() && url == L"https://gitee.com/lovemengx/WinStartPlus/releases/download/"
                                               L"v0.5.19/WinStartPlus.exe");
@@ -39,19 +40,24 @@ static void testSources() {
     auto r = releases.begin()->second;
     assert(r.tag == L"v0.5.19" && r.source == L"gitee.com" && r.notes == L"• 升级\r\n");
     assert(r.size == 3 && r.digest == sha256("abc") && r.installable());
-    assert(checkFrom({0, 5, 19}, [page](Source, Kind, const std::wstring&, size_t) -> Response {
-               return {page};
-           }).empty());
+    assert(
+        checkFrom({0, 5, 19}, [page](Source, Kind, const std::wstring&, size_t, std::stop_token) -> Response {
+            return {page};
+        }).empty());
     // 直连一直等待，最快代理返回旧缓存，下一条有效线路应胜出，不等待直连超时。
     using namespace std::chrono_literals;
-    std::promise<void> unblock;
-    auto gate = unblock.get_future().share();
+    auto stopped = std::make_shared<std::promise<void>>();
+    auto done = stopped->get_future();
     const std::string valid =
         R"([{"tag_name":"v0.5.20","assets":[{"name":"WinStartPlus.exe","state":"uploaded","size":3,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}]}])";
     auto winner = checkFrom({0, 5, 19},
-                            [gate, page, valid](Source site, Kind, const std::wstring&, size_t) -> Response {
+                            [stopped, page, valid](Source site, Kind, const std::wstring&, size_t,
+                                                   std::stop_token stop) -> Response {
                                 if (site.host.empty()) {
-                                    assert(gate.wait_for(5s) == std::future_status::ready);
+                                    for (int n = 0; n < 500 && !stop.stop_requested(); ++n)
+                                        std::this_thread::sleep_for(10ms);
+                                    assert(stop.stop_requested());
+                                    stopped->set_value();
                                     return {valid};
                                 }
                                 if (site.host == order[1].host)
@@ -62,8 +68,28 @@ static void testSources() {
                                 }
                                 return {"[]"};
                             });
-    unblock.set_value();
+    assert(done.wait_for(2s) == std::future_status::ready);
     assert(winner.size() == 1 && winner.begin()->second.source == order[3].host);
+    // 对话框在第一条响应返回前关闭。取消必须唤醒等待者，不能继续向 Gitee 查询附件大小。
+    std::stop_source cancel;
+    bool cancelled = false;
+    try {
+        checkFrom(
+            {},
+            [cancel, page](Source site, Kind kind, const std::wstring&, size_t,
+                           std::stop_token stop) mutable -> Response {
+                assert(kind == Kind::Metadata);
+                if (!site.gitee())
+                    return {"[]"};
+                cancel.request_stop();
+                assert(stop.stop_requested());
+                return {page};
+            },
+            cancel.get_token());
+    } catch (const std::runtime_error&) {
+        cancelled = true;
+    }
+    assert(cancelled && cancel.stop_requested());
     assert(!github.allows(L"gh-proxy.org", true) && !gitee.allows(L"foruda.gitee.com", false));
     assert(!order[1].allows(L"gh-proxy.com.invalid", true));
     assert(gitee.allows(L"foruda.gitee.com", true));
@@ -94,7 +120,9 @@ static void testSources() {
     assert(failed);
     failed = false;
     try {
-        checkFrom({}, [](Source, Kind, const std::wstring&, size_t) -> Response { return {"[]"}; });
+        checkFrom({}, [](Source, Kind, const std::wstring&, size_t, std::stop_token) -> Response {
+            return {"[]"};
+        });
     } catch (const std::runtime_error&) {
         failed = true;
     }

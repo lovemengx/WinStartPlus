@@ -1,4 +1,4 @@
-param([switch]$Probe,[switch]$Test)
+param([switch]$Probe,[switch]$Test,[switch]$Resources)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $dev = $env:VSINSTALLDIR
@@ -51,5 +51,11 @@ Invoke-Compiler /MP3 /Yusession.h /Fpbuild\ui.pch /LD @uiSources build\session.o
 $version = (Select-String '^#define WSP_VERSION_TEXT "(\d+\.\d+\.\d+)"' src\version.h).Matches[0].Groups[1].Value
 & rc.exe /nologo /d "WSP_VERSION=$($version.Replace('.',',')),0" /fo build\winstartplus.res src\winstartplus.rc
 if($LASTEXITCODE) {throw 'Resource build failed'}
+if ($Resources) {
+    Invoke-Compiler tests\resources.cpp @updateSources @updateLibs build\winstartplus.res /Fe:build\resource-tests.exe ole32.lib shell32.lib advapi32.lib dwmapi.lib gdi32.lib psapi.lib /link /MANIFEST:NO
+    & .\build\resource-tests.exe
+    if ($LASTEXITCODE) { throw 'Resource stability tests failed' }
+    exit 0
+}
 Invoke-Compiler src\main.cpp src\update\controller.cpp src\update\dialog.cpp dwmapi.lib @updateSources @updateLibs build\winstartplus.res /Fe:dist\WinStartPlus.exe ole32.lib shell32.lib advapi32.lib gdi32.lib /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /OPT:REF /OPT:ICF
 Get-Item dist\WinStartPlus.exe | Select-Object FullName,Length

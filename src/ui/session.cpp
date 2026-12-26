@@ -1,8 +1,12 @@
 #include "session.h"
+#include "../platform/cleanup.h"
 #include "../platform/host-status.h"
 #include "../storage/settings.h"
 
 namespace plusmenu::ui {
+
+// 由 UI 线程持有会话，定时器只观察它，启动或撤销失败都不会形成引用环。
+static thread_local std::shared_ptr<Session> currentSession;
 
 void Session::report(HRESULT hr) {
     hostStatus::send(controller, hr);
@@ -18,6 +22,11 @@ void Session::begin(GridView grid) {
     list = grid;
     if (!controller || !GetPropW(controller, stateProp))
         return;
+    if (auto previous = currentSession) {
+        if (previous->controller == controller)
+            return;
+        previous->end();
+    }
     preview = GetPropW(controller, probeProp) != nullptr;
     wchar_t file[32768]{};
     GetModuleFileNameW(module, file, 32768);
@@ -47,7 +56,10 @@ void Session::begin(GridView grid) {
     hoverTimer.Interval(std::chrono::milliseconds(500));
     hoverTimer.Tick(handler([](Session& s, auto, auto) { s.showTileName(); }));
     reorder.onTick(handler([](Session& s, auto, auto) { s.reorder.animate(); }));
-    tick = timer.Tick([self = shared_from_this()](auto&&, auto&&) noexcept {
+    tick = timer.Tick([weak = weak_from_this()](auto&&, auto&&) noexcept {
+        auto self = weak.lock();
+        if (!self || self != currentSession)
+            return;
         try {
             self->update();
         } catch (...) {
@@ -55,6 +67,7 @@ void Session::begin(GridView grid) {
         }
     });
     timer.Start();
+    currentSession = shared_from_this();
 }
 
 // 先停止交互，再逆序恢复属性，防止回调继续修改已拆除的控件。
@@ -63,54 +76,47 @@ void Session::teardown() noexcept {
     side = 0;
     resizeGuard = {};
     resizingSurface = false;
-    try {
-        hideTileName();
-        tileHovers.clear();
-        reorder.stopMotion();
-        clearDragSurface();
-        restoreClick();
-        unwatchFolders();
+    tryCleanup([&] { hideTileName(); });
+    tileHovers.clear();
+    tryCleanup([&] { reorder.stopMotion(); });
+    tryCleanup([&] { clearDragSurface(); });
+    tryCleanup([&] { restoreClick(); });
+    tryCleanup([&] { unwatchFolders(); });
+    tryCleanup([&] {
         if (options)
             options.Hide();
-        options = nullptr;
-        iconReadout = tileReadout = nullptr;
-        state.previewScale = state.previewTile = 0;
-        containers.clear();
-        pinSync.clear();
-        folderModels.clear();
-        finishGroup(false);
-        closeEditor();
-        rows.clear();
-        indicator = nullptr;
-        pendingEdit = -1;
-        offsetBase.clear();
-    } catch (...) {
-    }
+    });
+    options = nullptr;
+    iconReadout = tileReadout = nullptr;
+    state.previewScale = state.previewTile = 0;
+    containers.clear();
+    pinSync.clear();
+    folderModels.clear();
+    tryCleanup([&] { finishGroup(false); });
+    tryCleanup([&] { closeEditor(); });
+    rows.clear();
+    indicator = nullptr;
+    pendingEdit = -1;
+    offsetBase.clear();
     for (auto& f : clean)
-        try {
-            f();
-        } catch (...) {
-        }
+        tryCleanup(f);
     clean.clear();
-    try {
-        removeChild(footer, shortcuts);
-        shortcuts = nullptr;
-        footerWidth = -1;
-        marks.clear();
-        folderMarks.clear();
-        removeChild(footer, branding);
-        branding = nullptr;
-        versionLabel = updateLink = updatePercent = nullptr;
-        versionMark = nullptr;
-        updateBar = nullptr;
-        footerState = 0;
-        footerSpace = -1;
-        removeChild(panel, overlay);
-        editors.clear();
-        for (auto& edge : edges)
-            removeChild(main, edge);
-    } catch (...) {
-    }
+    tryCleanup([&] { removeChild(footer, shortcuts); });
+    shortcuts = nullptr;
+    footerWidth = -1;
+    marks.clear();
+    folderMarks.clear();
+    tryCleanup([&] { removeChild(footer, branding); });
+    branding = nullptr;
+    versionLabel = updateLink = updatePercent = nullptr;
+    versionMark = nullptr;
+    updateBar = nullptr;
+    footerState = 0;
+    footerSpace = -1;
+    tryCleanup([&] { removeChild(panel, overlay); });
+    editors.clear();
+    for (auto& edge : edges)
+        tryCleanup([&] { removeChild(main, edge); });
     edges.clear();
     offsets.clear();
     slots.clear();
@@ -122,13 +128,10 @@ void Session::teardown() noexcept {
     narrow = false;
     dimensions.restore();
     general.restore();
-    try {
-        if (originalWidth > 0) {
-            main.Width(originalWidth);
-            frame.MaxHeight(originalHeight);
-            main.UpdateLayout();
-        }
-    } catch (...) {
+    if (originalWidth > 0) {
+        tryCleanup([&] { main.Width(originalWidth); });
+        tryCleanup([&] { frame.MaxHeight(originalHeight); });
+        tryCleanup([&] { main.UpdateLayout(); });
     }
     ++generation;
     dragging = false;
@@ -142,11 +145,10 @@ void Session::teardown() noexcept {
 }
 
 void Session::end() noexcept {
-    try {
-        timer.Stop();
-        timer.Tick(tick);
-    } catch (...) {
-    }
+    if (currentSession.get() == this)
+        currentSession.reset();
+    tryCleanup([&] { timer.Stop(); });
+    tryCleanup([&] { timer.Tick(tick); });
     teardown();
     // 确认已撤销界面改动。DLL 的加载引用由 Windows 持有。
     try {

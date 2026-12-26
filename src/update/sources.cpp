@@ -16,13 +16,15 @@ std::wstring prefix(Source source) {
 }
 
 // 每次切换来源都从第一页重新读取，避免混合不同时间的发布列表。
-Releases read(Source source, Version current, const Fetch& fetch, std::stop_token stop) {
+Releases read(Source source, Version current, const CheckFetch& fetch, std::stop_token stop) {
     Releases all;
     for (int page = 1; page <= 20; ++page) {
         if (stop.stop_requested())
             break;
         auto url = source.api() + L"?per_page=100&page=" + std::to_wstring(page);
-        auto response = fetch(source, Kind::Metadata, url, maxPage);
+        auto response = fetch(source, Kind::Metadata, url, maxPage, stop);
+        if (stop.stop_requested())
+            break;
         if (parsePage(response.bytes, {}, all, source.gitee()) >= 100)
             continue;
         if (all.empty())
@@ -36,7 +38,7 @@ Releases read(Source source, Version current, const Fetch& fetch, std::stop_toke
             if (source.gitee() && !latest.digest.empty() && !stop.stop_requested()) {
                 // Gitee 列表不含附件大小。即使 CDN 暂时不可用也保留版本提醒，禁止未校验安装。
                 try {
-                    latest.size = fetch(source, Kind::Size, source.asset(latest.tag), 0).length;
+                    latest.size = fetch(source, Kind::Size, source.asset(latest.tag), 0, stop).length;
                 } catch (...) {
                     latest.size = 0;
                 }
@@ -89,10 +91,10 @@ bool Source::allows(std::wstring_view domain, bool package) const {
                    : domain == L"api.github.com";
 }
 
-Releases checkFrom(Version current, const Fetch& fetch) {
+Releases checkFrom(Version current, const CheckFetch& fetch, std::stop_token cancel) {
     struct Race {
         std::mutex mutex;
-        std::condition_variable changed;
+        std::condition_variable_any changed;
         size_t pending = std::size(order);
         std::optional<Releases> best;
         std::stop_source stop;
@@ -116,7 +118,10 @@ Releases checkFrom(Version current, const Fetch& fetch) {
         }
     };
     auto race = std::make_shared<Race>();
+    std::stop_callback cancelled(cancel, [race] { race->stop.request_stop(); });
     for (Source source : order) {
+        if (cancel.stop_requested())
+            break;
         try {
             std::thread([race, current, source, fetch] {
                 try {
@@ -136,12 +141,17 @@ Releases checkFrom(Version current, const Fetch& fetch) {
         }
     }
     std::unique_lock lock(race->mutex);
-    race->changed.wait(lock, [&] { return race->best || !race->pending; });
+    race->changed.wait(lock, cancel, [&] { return race->best || !race->pending; });
     if (!race->best)
         throw std::runtime_error("No release source");
-    race->changed.wait_for(lock, std::chrono::milliseconds(300), [&] { return !race->pending; });
+    race->changed.wait_for(lock, cancel, std::chrono::milliseconds(300), [&] { return !race->pending; });
+    if (cancel.stop_requested())
+        throw std::runtime_error("Cancelled");
+    auto result = std::move(*race->best);
+    race->best.reset();
+    lock.unlock();
     race->stop.request_stop();
-    return std::move(*race->best);
+    return result;
 }
 
 std::string downloadFrom(const Release& r, const Fetch& fetch) {

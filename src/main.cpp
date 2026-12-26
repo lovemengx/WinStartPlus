@@ -1,4 +1,5 @@
 #include "platform/startup.h"
+#include "platform/cleanup.h"
 #include "platform/shortcuts.h"
 #include "platform/start-menu.h"
 #include "platform/host-status.h"
@@ -57,11 +58,10 @@ DWORD startProcess(HWND& h) {
 
 fs::path cacheDirectory() {
     PWSTR local = nullptr;
+    plusmenu::ScopeExit freePath([&] { CoTaskMemFree(local); });
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)))
         throw 1;
-    fs::path dir = fs::path(local) / L"WinStartPlus";
-    CoTaskMemFree(local);
-    return dir;
+    return fs::path(local) / L"WinStartPlus";
 }
 
 fs::path unpack(const fs::path& dir) {
@@ -208,7 +208,11 @@ void menu() {
         About,
         ExitAndClean
     };
-    auto m = CreatePopupMenu();
+    std::unique_ptr<std::remove_pointer_t<HMENU>, decltype(&DestroyMenu)> menu(CreatePopupMenu(),
+                                                                               DestroyMenu);
+    auto m = menu.get();
+    if (!m)
+        return;
     const bool enabled = plusmenu::startup::enabled();
     AppendMenuW(m, MF_STRING | (enabled ? MF_CHECKED : 0), AutoStart, tr(L"登录时启动", L"Start at login"));
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -222,7 +226,7 @@ void menu() {
     GetCursorPos(&pt);
     SetForegroundWindow(window);
     auto id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, window, nullptr);
-    DestroyMenu(m);
+    menu.reset();
     if (id == ExitAndClean) {
         if (!plusmenu::update::confirm(window, plusmenu::update::Confirmation::ExitAndClean))
             return;
@@ -304,6 +308,7 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         }
         return 0;
     case WM_DESTROY:
+        plusmenu::update::cancelCheck();
         if (attached)
             detached.reset(CreateEventW(nullptr, TRUE, FALSE, teardownEventName(h).c_str()));
         RemovePropW(h, updateProp);
@@ -339,10 +344,14 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
         PostMessageW(prior, notifyTray, 1, WM_RBUTTONUP);
         return 0;
     }
-    auto instance = CreateMutexW(nullptr, FALSE, L"Local\\WinStartPlus-b27e96dc");
-    if (!instance || GetLastError() == ERROR_ALREADY_EXISTS)
+    auto mutex = CreateMutexW(nullptr, FALSE, L"Local\\WinStartPlus-b27e96dc");
+    const auto error = GetLastError();
+    plusmenu::dllcache::Handle instance(mutex, CloseHandle);
+    if (!instance || error == ERROR_ALREADY_EXISTS)
         return 1;
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
+        return 1;
+    plusmenu::ScopeExit apartment([] { CoUninitialize(); });
     const auto dir = cacheDirectory();
     dll = unpack(dir);
     // 其他会话的清理进程也不能删除当前正在使用或等待加载的组件。
@@ -415,8 +424,7 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
     }
     if (pending && !preview && !plusmenu::startup::enabled())
         plusmenu::startup::scheduleCacheCleanup();
-    CoUninitialize();
-    CloseHandle(instance);
+    instance.reset();
     if (restart)
         plusmenu::update::restart();
     return 0;

@@ -69,9 +69,9 @@ class Session : public std::enable_shared_from_this<Session> {
     std::map<Key, Key> targets;
     std::set<Key> running;
     ULONGLONG nextScan = 0;
-    bool scanning = false;
+    std::weak_ptr<std::map<Key, Key>> scanning;
     void refreshRunning();
-    static fire_and_forget scanWindows(std::weak_ptr<Session> weak, std::map<Key, Key> pins);
+    static fire_and_forget scanWindows(std::weak_ptr<Session> weak, std::shared_ptr<std::map<Key, Key>> pins);
     void restoreClick();
     FE adminBadge() const;
 

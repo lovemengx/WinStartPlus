@@ -1,4 +1,5 @@
 #include "../src/identity.h"
+#include "../src/platform/cleanup.h"
 #undef GetCurrentTime
 #include <ocidl.h>
 #include <xamlom.h>
@@ -17,8 +18,8 @@ using namespace Windows::UI::Xaml::Controls;
 using namespace Windows::UI::Xaml::Automation;
 using Inspectable = Windows::Foundation::IInspectable;
 static HMODULE module;
-static FILE* snapshot;
 struct Observer : implements<Observer, IVisualTreeServiceCallback> {
+    FILE* snapshot{};
     com_ptr<IXamlDiagnostics> diag;
     HRESULT STDMETHODCALLTYPE OnVisualTreeChange(ParentChildRelation r, VisualElement v,
                                                  VisualMutationType type) noexcept override {
@@ -73,18 +74,21 @@ struct Tap : implements<Tap, IObjectWithSite> {
         std::thread([tree, obs] {
             try {
                 init_apartment();
+                plusmenu::ScopeExit apartment([] { winrt::uninit_apartment(); });
                 wchar_t path[MAX_PATH]{};
                 GetModuleFileNameW(module, path, MAX_PATH);
+                auto& snapshot = obs->snapshot;
                 _wfopen_s(&snapshot, (std::wstring(path) + L".txt").c_str(), L"w, ccs=UTF-8");
                 if (!snapshot)
                     return;
+                plusmenu::ScopeExit close([&] {
+                    fclose(snapshot);
+                    snapshot = nullptr;
+                });
                 auto hr = tree->AdviseVisualTreeChange(obs.get());
                 if (SUCCEEDED(hr))
                     tree->UnadviseVisualTreeChange(obs.get());
                 fwprintf(snapshot, L"End %08lx\n", hr);
-                fclose(snapshot);
-                snapshot = nullptr;
-                uninit_apartment();
             } catch (...) {
             }
         }).detach();

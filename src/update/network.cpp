@@ -15,7 +15,9 @@ void require(bool ok) {
     if (!ok)
         throw std::runtime_error("Update request failed");
 }
-Response get(Source source, Kind kind, std::wstring url, size_t limit, const Progress& progress = {}) {
+Response get(Source source, Kind kind, std::wstring url, size_t limit, const Progress& progress = {},
+             std::stop_token stop = {}) {
+    require(!stop.stop_requested());
     const bool package = kind == Kind::Package;
     const bool head = kind == Kind::Size;
     Http session(WinHttpOpen(L"WinStartPlus/" WSP_WIDE(WSP_VERSION_TEXT), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
@@ -26,7 +28,7 @@ Response get(Source source, Kind kind, std::wstring url, size_t limit, const Pro
     require(WinHttpSetOption(session.get(), WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)) != 0);
     auto start = GetTickCount64();
     for (int hop = 0; hop < 4; ++hop) {
-        require(url.starts_with(L"https://"));
+        require(!stop.stop_requested() && url.starts_with(L"https://"));
         auto slash = url.find(L'/', 8);
         require(slash != std::wstring::npos);
         auto host = url.substr(8, slash - 8);
@@ -38,8 +40,9 @@ Response get(Source source, Kind kind, std::wstring url, size_t limit, const Pro
                                         WINHTTP_FLAG_SECURE | WINHTTP_FLAG_ESCAPE_DISABLE |
                                             (package ? 0 : WINHTTP_FLAG_REFRESH)),
                      WinHttpCloseHandle);
-        require(request && WinHttpSendRequest(request.get(), nullptr, 0, nullptr, 0, 0, 0) &&
-                WinHttpReceiveResponse(request.get(), nullptr));
+        require(request && !stop.stop_requested() &&
+                WinHttpSendRequest(request.get(), nullptr, 0, nullptr, 0, 0, 0) && !stop.stop_requested() &&
+                WinHttpReceiveResponse(request.get(), nullptr) && !stop.stop_requested());
         DWORD status = 0, len = sizeof(status);
         require(WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                                     nullptr, &status, &len, nullptr) != 0);
@@ -66,7 +69,7 @@ Response get(Source source, Kind kind, std::wstring url, size_t limit, const Pro
         for (;;) {
             char block[32768];
             DWORD n{};
-            require(GetTickCount64() - start < (package ? 180000u : 15000u) &&
+            require(!stop.stop_requested() && GetTickCount64() - start < (package ? 180000u : 15000u) &&
                     WinHttpReadData(request.get(), block, sizeof(block), &n));
             if (!n)
                 return {std::move(bytes)};
@@ -84,10 +87,13 @@ Response get(Source source, Kind kind, std::wstring url, size_t limit, const Pro
 }
 } // namespace
 
-Releases check(Version current) {
-    return sources::checkFrom(current, [](auto source, auto kind, const auto& url, size_t limit) {
-        return get(source, kind, url, limit);
-    });
+Releases check(Version current, std::stop_token cancel) {
+    return sources::checkFrom(
+        current,
+        [](auto source, auto kind, const auto& url, size_t limit, std::stop_token stop) {
+            return get(source, kind, url, limit, {}, stop);
+        },
+        cancel);
 }
 
 std::wstring sha256(std::string_view data) {

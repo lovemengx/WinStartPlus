@@ -1,4 +1,5 @@
 #include "session.h"
+#include "../platform/cleanup.h"
 #include "../platform/host-status.h"
 #include <atomic>
 
@@ -66,13 +67,13 @@ struct Tap : implements<Tap, IObjectWithSite> {
                 if (!obs->ready)
                     throw_last_error();
                 init_apartment();
+                plusmenu::ScopeExit apartment([] { winrt::uninit_apartment(); });
                 auto hr = tree->AdviseVisualTreeChange(obs.get());
                 if (SUCCEEDED(hr)) {
                     // 初始枚举和后续新增都由 XAML 通知。列表出现或托盘进程退出时解除订阅。
                     hr = hostStatus::waitForList(obs->ready.get(), owner.get());
                     tree->UnadviseVisualTreeChange(obs.get());
                 }
-                uninit_apartment();
                 if (FAILED(hr) && GetPropW(obs->controller, stateProp))
                     hostStatus::send(obs->controller, hr);
             } catch (...) {

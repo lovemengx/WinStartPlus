@@ -15,6 +15,7 @@ Keep contributor instructions in `AGENTS.md` and add setup and usage instruction
 Use PowerShell 7 and Visual Studio 2022 or later with the x64 C++ desktop workload, MSVC and Windows SDK 10.0.26100.0. Set VSINSTALLDIR if discovery fails. Run from the repository root.
 
 - `.\build.ps1 -Test` runs layout, persistence, DLL cache cleanup, isolated login startup and offline update tests.
+- `.\build.ps1 -Resources` builds and runs the offline resource stability suite on Windows 11 with the same x64 toolchain. Run it in an interactive desktop session with the Windows Rich Edit library available. It reads visible window identities, creates hidden dialogs and uses temporary files under `build/`. It does not attach to Start. Run `.\build\resource-tests.exe` from the repository root to repeat the test without rebuilding.
 - `.\build.ps1` builds the bundled `dist\WinStartPlus.exe`.
 - `.\dist\WinStartPlus.exe --preview` activates in-memory demo groups on the current desktop. Use a test account for UI tests.
 - `.\tests\window.ps1 -Show -Capture` opens Start, captures the visible menu to `build\start.png` and dismisses it. The script expects a Chinese desktop with a primary display at 100% scaling.

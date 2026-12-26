@@ -1,4 +1,5 @@
 #pragma once
+#include "cleanup.h"
 #include <windows.h>
 #include <appmodel.h>
 #include <shlobj.h>
@@ -36,9 +37,9 @@ struct OpenApps {
         if (SUCCEEDED(SHGetPropertyStoreForWindow(window, IID_PPV_ARGS(store.put())))) {
             constexpr PROPERTYKEY property = INIT_PKEY_AppUserModel_ID;
             PROPVARIANT value{};
+            ScopeExit clear([&] { PropVariantClear(&value); });
             if (SUCCEEDED(store->GetValue(property, &value)) && value.vt == VT_LPWSTR && value.pwszVal)
                 ids.emplace(value.pwszVal);
-            PropVariantClear(&value);
         }
         if (!seen.insert(pid).second)
             return;

@@ -1,4 +1,5 @@
 #include <windows.h>
+#include "../src/platform/cleanup.h"
 #undef GetCurrentTime
 #include <winrt/Windows.Foundation.h>
 #include "../src/storage/settings.h"
@@ -178,6 +179,7 @@ int main() {
     l.tileSize = 96;
     assert(l.scale == 32 && l.columns(30) == 1);
     winrt::init_apartment();
+    plusmenu::ScopeExit apartment([] { winrt::uninit_apartment(); });
     ShortcutQueue shortcuts;
     assert(!shortcuts.request(99, 0));
     assert(shortcuts.request(LPARAM(Shortcut::devices), 0));

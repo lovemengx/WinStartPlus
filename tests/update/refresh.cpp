@@ -20,7 +20,7 @@ Install pollInstall(int&) {
     std::abort();
 }
 int dialogs = 0, notices = 0;
-Releases check(Version) {
+Releases check(Version, std::stop_token) {
     const int step = ++requests;
     if (step == 3)
         throw std::runtime_error("offline");
@@ -107,6 +107,11 @@ int main() {
     auto w = CreateWindowW(L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
     assert(w);
     auto target = [w] { return footerUpdate::target(UINT_PTR(GetPropW(w, updateProp))); };
+    auto closed = CreateWindowW(L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+    assert(closed && DestroyWindow(closed));
+    checkNow(closed, [](const wchar_t*) { ++notices; });
+    assert(canCheckNow() && requests == 0 && notices == 1);
+    notices = 0;
     start(w);
     waitFor(w, [&] { return target() == L"v0.5.15"; });
     checkNow(w, [](const wchar_t*) { ++notices; });

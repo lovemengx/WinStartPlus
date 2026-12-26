@@ -16,6 +16,7 @@ namespace {
 Releases offers;
 void (*manualNotice)(const wchar_t*) = nullptr;
 std::future<Releases> checking;
+std::stop_source checkStop{std::nostopstate};
 std::future<std::string> downloading;
 std::shared_ptr<std::atomic_int> progress;
 bool installing = false;
@@ -37,26 +38,36 @@ template <typename F> auto background(F run) {
     return result;
 }
 std::future<Releases> latestReleases() {
-    return background([] {
+    checkStop = std::stop_source{};
+    return background([stop = checkStop.get_token()] {
         winrt::init_apartment();
         struct Apartment {
             ~Apartment() {
                 winrt::uninit_apartment();
             }
         } apartment;
-        return check(parseVersion(WSP_WIDE(WSP_VERSION_TEXT)).value());
+        return check(parseVersion(WSP_WIDE(WSP_VERSION_TEXT)).value(), stop);
     });
 }
 void request(HWND w) {
     if (installing || showing || downloading.valid() || checking.valid() || installed)
         return;
-    checking = latestReleases();
-    SetTimer(w, poll, 100, nullptr);
+    if (SetTimer(w, poll, 100, nullptr)) {
+        try {
+            checking = latestReleases();
+            return;
+        } catch (...) {
+            KillTimer(w, poll);
+        }
+    }
+    if (auto notify = std::exchange(manualNotice, nullptr))
+        notify(tr(L"无法启动版本检查，请稍后重试。", L"Could not start the update check. Try again later."));
 }
 void beginRestart(HWND w) {
     installed = true;
     publish(w, footerUpdate::restarting);
-    SetTimer(w, poll, 450, nullptr);
+    if (!SetTimer(w, poll, 450, nullptr))
+        DestroyWindow(w);
 }
 void failure(HWND w, const wchar_t* reason) {
     publish(w, footerUpdate::available);
@@ -64,6 +75,9 @@ void failure(HWND w, const wchar_t* reason) {
 }
 } // namespace
 
+void cancelCheck() {
+    checkStop.request_stop();
+}
 bool restarting() {
     return installed;
 }
@@ -85,7 +99,18 @@ static void display(HWND w);
 static void open(HWND w, bool refresh) {
     showing = pendingDialog = true;
     KillTimer(w, poll);
-    checking = refresh ? latestReleases() : std::future<Releases>{};
+    cancelCheck();
+    checking = {};
+    if (refresh) {
+        try {
+            checking = latestReleases();
+        } catch (...) {
+            pendingDialog = showing = false;
+            failure(w, tr(L"无法启动版本检查，请稍后重试。",
+                          L"Could not start the update check. Try again later."));
+            return;
+        }
+    }
     dismissStart(GetForegroundWindow());
     if (!SetTimer(w, openDialog, startDismissMs, nullptr))
         display(w);
@@ -142,6 +167,7 @@ void timer(HWND w, WPARAM id) {
         if (downloading.wait_for(0s) != std::future_status::ready)
             return;
         KillTimer(w, poll);
+        progress.reset();
         try {
             auto bytes = downloading.get();
             if (!replace(executable(), previous(), offers.begin()->second, bytes)) {
@@ -199,7 +225,7 @@ static void display(HWND w) {
         return;
     pendingDialog = false;
     auto result = showDialog(w, offers, checking.valid() ? pollReview : nullptr);
-    // 取消时丢弃本次结果，后台任务不持有窗口或发布列表。
+    cancelCheck();
     checking = {};
     showing = false;
     if (result != IDOK || !IsWindow(w) || offers.empty())
@@ -208,27 +234,37 @@ static void display(HWND w) {
         failure(w, tr(L"发布文件或校验值不可用，无法安全升级。", L"Missing release file or checksum."));
         return;
     }
+    // 轮询负责回收提权进程和共享映射，必须先确保能收到进度通知。
+    if (!SetTimer(w, poll, 100, nullptr)) {
+        failure(w, tr(L"无法启动升级，请稍后重试。", L"Could not start the update. Try again later."));
+        return;
+    }
     showing = true;
-    auto mode = startInstall(w, offers.begin()->second);
-    showing = false;
-    if (mode == Install::Cancelled)
-        return;
-    if (mode == Install::Failed) {
-        failure(w, tr(L"无法启动升级程序，请检查权限或手动升级。",
-                      L"Could not start the updater. Check permissions or update manually."));
-        return;
+    try {
+        auto mode = startInstall(w, offers.begin()->second);
+        showing = false;
+        if (mode == Install::Cancelled) {
+            KillTimer(w, poll);
+            return;
+        }
+        if (mode == Install::Pending) {
+            installing = true;
+        } else if (mode == Install::Direct) {
+            progress = std::make_shared<std::atomic_int>(footerUpdate::downloading);
+            downloading = background([r = offers.begin()->second, state = progress] {
+                return download(r, [state](int value) { state->store(value); });
+            });
+        }
+        if (installing || downloading.valid()) {
+            publish(w, footerUpdate::downloading);
+            return;
+        }
+    } catch (...) {
+        showing = false;
     }
-    if (mode == Install::Pending) {
-        installing = true;
-        publish(w, footerUpdate::downloading);
-        SetTimer(w, poll, 100, nullptr);
-        return;
-    }
-    progress = std::make_shared<std::atomic_int>(footerUpdate::downloading);
-    publish(w, footerUpdate::downloading);
-    downloading = background([r = offers.begin()->second, state = progress] {
-        return download(r, [state](int value) { state->store(value); });
-    });
-    SetTimer(w, poll, 100, nullptr);
+    KillTimer(w, poll);
+    progress.reset();
+    failure(w, tr(L"无法启动升级程序，请检查权限或手动升级。",
+                  L"Could not start the updater. Check permissions or update manually."));
 }
 } // namespace plusmenu::update
