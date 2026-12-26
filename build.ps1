@@ -47,12 +47,12 @@ if ($Test) {
 # 多个界面源文件复用相同的 WinRT 预编译头，最终仍嵌入一个 EXE。
 $uiSources = Get-ChildItem -Path src\ui\*.cpp -Exclude session.cpp | ForEach-Object FullName
 Invoke-Compiler /c /Ycsession.h /Fpbuild\ui.pch src\ui\session.cpp
-Invoke-Compiler /MP3 /Yusession.h /Fpbuild\ui.pch /LD @uiSources build\session.obj /Fe:build\WinStartPlus.ui.dll windowsapp.lib ole32.lib user32.lib shell32.lib gdi32.lib /link /implib:build\WinStartPlus.ui.lib /OPT:REF /OPT:ICF
+Invoke-Compiler /MP3 /Yusession.h /Fpbuild\ui.pch /LD @uiSources build\session.obj /Fe:build\WinStartPlus.ui.dll windowsapp.lib ole32.lib user32.lib shell32.lib gdi32.lib dwmapi.lib /link /implib:build\WinStartPlus.ui.lib /OPT:REF /OPT:ICF
 $version = (Select-String '^#define WSP_VERSION_TEXT "(\d+\.\d+\.\d+)"' src\version.h).Matches[0].Groups[1].Value
 & rc.exe /nologo /d "WSP_VERSION=$($version.Replace('.',',')),0" /fo build\winstartplus.res src\winstartplus.rc
 if($LASTEXITCODE) {throw 'Resource build failed'}
 if ($Resources) {
-    Invoke-Compiler tests\resources.cpp @updateSources @updateLibs build\winstartplus.res /Fe:build\resource-tests.exe ole32.lib shell32.lib advapi32.lib dwmapi.lib gdi32.lib psapi.lib /link /MANIFEST:NO
+    Invoke-Compiler tests\resources.cpp tests\platform\window-picker.cpp @updateSources @updateLibs build\winstartplus.res /Fe:build\resource-tests.exe ole32.lib shell32.lib advapi32.lib dwmapi.lib gdi32.lib psapi.lib /link /MANIFEST:NO
     & .\build\resource-tests.exe
     if ($LASTEXITCODE) { throw 'Resource stability tests failed' }
     exit 0

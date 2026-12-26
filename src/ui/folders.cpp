@@ -55,7 +55,7 @@ static fire_and_forget revealTarget(Key key) {
 
 // 复用 Windows 提供的原始菜单项，保留图标、命令绑定和系统确认流程。
 static bool appCommands(const Windows::Foundation::Collections::IVector<MenuFlyoutItemBase>& source,
-                        const ToggleMenuFlyoutItem& option, const Key& key) {
+                        const ToggleMenuFlyoutItem& option, const Key& key, const MenuFlyoutItem& activate) {
     appmenu::Selection selection;
     for (unsigned i = 0; i < source.Size(); ++i) {
         auto item = source.GetAt(i).try_as<MenuFlyoutItem>();
@@ -69,6 +69,10 @@ static bool appCommands(const Windows::Foundation::Collections::IVector<MenuFlyo
         selection.add(appmenu::Target, targetIndex);
     auto rows = selection.rows();
     std::vector<MenuFlyoutItemBase> items;
+    if (activate) {
+        items.emplace_back(activate);
+        items.emplace_back(MenuFlyoutSeparator());
+    }
     for (auto i : rows) {
         if (i < 0) {
             items.emplace_back(MenuFlyoutSeparator());
@@ -145,7 +149,20 @@ void Session::menuCommands() {
                     s.saveState();
                 }));
             }
-            if (appCommands(source, option, context)) {
+            MenuFlyoutItem activate{nullptr};
+            if (auto it = running.find(context);
+                it != running.end() && std::ranges::any_of(it->second, &AppWindow::valid)) {
+                activate = MenuFlyoutItem();
+                activate.Text(tr(L"切换至正在运行", L"Switch to running window"));
+                FontIcon icon;
+                icon.Glyph(L"\uE8A7");
+                icon.FontSize(16);
+                activate.Icon(icon);
+                activate.Click(handler([key = context](Session& s, auto, auto) {
+                    switchRunning(s.weak_from_this(), key, s.targets[key]);
+                }));
+            }
+            if (appCommands(source, option, context, activate)) {
                 lastPopup = make_weak(presenter);
                 context.clear();
             }

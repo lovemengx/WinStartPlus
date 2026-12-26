@@ -18,6 +18,7 @@
 #include <vector>
 #include <utility>
 #include <algorithm>
+#include "platform/window-picker.h"
 
 namespace fs = std::filesystem;
 namespace {
@@ -33,6 +34,7 @@ plusmenu::dllcache::Handle detached(nullptr, CloseHandle);
 UINT taskbarCreated;
 constexpr UINT_PTR startupTimer = 2, shortcutTimer = 3;
 plusmenu::ShortcutQueue shortcuts;
+plusmenu::WindowPicker picker;
 constexpr UINT startupDurationMs = 1500;
 bool startupPending = false;
 
@@ -251,12 +253,105 @@ void menu() {
         }
     }
 }
+// 仅当 Windows 拒绝跨屏移动时才请求授权。子进程只处理所选窗口，不接收程序路径或启动命令。
+constexpr UINT requestMove = WM_APP + 31;
+constexpr std::wstring_view moveCommand = L"--move-window ";
+struct WindowMove {
+    plusmenu::AppWindow app;
+    HMONITOR monitor;
+
+    bool valid() const {
+        MONITORINFO info{};
+        info.cbSize = sizeof(info);
+        return app.valid() && GetAncestor(app.hwnd, GA_ROOT) == app.hwnd && GetMonitorInfoW(monitor, &info) &&
+               MonitorFromWindow(app.hwnd, MONITOR_DEFAULTTONEAREST) != monitor;
+    }
+};
+WindowMove pendingMove{};
+
+void queueMove(plusmenu::AppWindow app, HMONITOR monitor) {
+    pendingMove = {app, monitor};
+    PostMessageW(window, requestMove, 0, 0);
+}
+
+void authorizeMove(WindowMove move) {
+    if (!move.valid())
+        return;
+    wchar_t exe[32768]{}, args[128]{};
+    auto length = GetModuleFileNameW(nullptr, exe, ARRAYSIZE(exe));
+    if (!length || length >= ARRAYSIZE(exe))
+        return;
+    swprintf_s(args, L"%s%llu %lu %llu", moveCommand.data(), UINT_PTR(move.app.hwnd), move.app.pid,
+               UINT_PTR(move.monitor));
+    SHELLEXECUTEINFOW info{};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    info.lpVerb = L"runas";
+    info.lpFile = exe;
+    info.lpParameters = args;
+    info.nShow = SW_HIDE;
+    if (!ShellExecuteExW(&info)) {
+        if (GetLastError() != ERROR_CANCELLED)
+            showNotice(tr(L"无法授权移动窗口，已在原屏幕切换。",
+                          L"Could not authorize the move. Switching on the original display."));
+        move.app.activate();
+    }
+}
+
+int moveWindowOnce(const wchar_t* args) {
+    UINT_PTR handle{}, monitor{};
+    DWORD pid{};
+    wchar_t extra{};
+    if (swscanf_s(args, L"%llu %lu %llu%c", &handle, &pid, &monitor, &extra, 1u) != 3)
+        return 1;
+    WindowMove move{{HWND(handle), pid}, HMONITOR(monitor)};
+    if (!move.valid())
+        return 1;
+    if (!move.app.activate(move.monitor))
+        move.app.activate();
+    // 异步窗口移动由目标线程执行，完成后再归还前台焦点。
+    for (int i = 0; i < 40 && move.app.valid(); ++i) {
+        if (!IsIconic(move.app.hwnd) &&
+            MonitorFromWindow(move.app.hwnd, MONITOR_DEFAULTTONULL) == move.monitor)
+            return 0;
+        Sleep(25);
+    }
+    return 1;
+}
+
 LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if (msg == taskbarCreated && taskbarCreated) {
         addIcon();
         return 0;
     }
     switch (msg) {
+    case requestMove:
+        authorizeMove(std::exchange(pendingMove, WindowMove{}));
+        return 0;
+    case WM_COPYDATA: {
+        auto data = reinterpret_cast<const COPYDATASTRUCT*>(l);
+        auto sender = reinterpret_cast<HWND>(w);
+        DWORD pid{};
+        if (!host || !GetWindowThreadProcessId(sender, &pid) || pid != host ||
+            sender != GetForegroundWindow() || !data || !data->lpData ||
+            (data->dwData != pickerLight && data->dwData != pickerDark) || !data->cbData ||
+            data->cbData % sizeof(plusmenu::AppWindow))
+            return FALSE;
+        try {
+            std::vector<plusmenu::AppWindow> apps(data->cbData / sizeof(plusmenu::AppWindow));
+            memcpy(apps.data(), data->lpData, data->cbData);
+            std::erase_if(apps, [](const auto& app) {
+                return app.pid == GetCurrentProcessId() || app.pid == host ||
+                       GetAncestor(app.hwnd, GA_ROOT) != app.hwnd;
+            });
+            picker.show(GetModuleHandleW(nullptr), std::move(apps), data->dwData == pickerDark,
+                        tr(L"切换至正在运行", L"Switch to running window"),
+                        MonitorFromWindow(sender, MONITOR_DEFAULTTONEAREST), h, queueMove);
+            return reinterpret_cast<LRESULT>(picker.handle());
+        } catch (...) {
+            return FALSE;
+        }
+    }
     case notifyShortcut:
         if (!host || w != host || !shortcuts.request(l, GetTickCount64()))
             return 0;
@@ -308,6 +403,7 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         }
         return 0;
     case WM_DESTROY:
+        picker.close();
         plusmenu::update::cancelCheck();
         if (attached)
             detached.reset(CreateEventW(nullptr, TRUE, FALSE, teardownEventName(h).c_str()));
@@ -322,6 +418,8 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 }
 } // namespace
 int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
+    if (std::wstring_view(args).starts_with(moveCommand))
+        return moveWindowOnce(args+moveCommand.size());
     constexpr std::wstring_view command = L"--install-update ";
     if (std::wstring_view(args).starts_with(command))
         return plusmenu::update::installWorker(args + command.size());

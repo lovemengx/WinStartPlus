@@ -1,6 +1,7 @@
 #pragma once
 #include "../core/pin-sync.h"
 #include "folder-previews.h"
+#include "../platform/open-apps.h"
 #include "reorder-motion.h"
 namespace plusmenu::ui {
 std::filesystem::path pinTarget(const Key& key);
@@ -67,7 +68,8 @@ class Session : public std::enable_shared_from_this<Session> {
     Key adminPress;
     std::map<Key, Border> marks, folderMarks;
     std::map<Key, Key> targets;
-    std::set<Key> running;
+    std::map<Key, std::vector<AppWindow>> running;
+    static fire_and_forget switchRunning(std::weak_ptr<Session> weak, Key key, Key target);
     ULONGLONG nextScan = 0;
     std::weak_ptr<std::map<Key, Key>> scanning;
     void refreshRunning();

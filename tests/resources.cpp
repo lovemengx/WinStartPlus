@@ -44,6 +44,8 @@ Sample measure(int round) {
     return s;
 }
 
+void testWindowPicker();
+
 // 在窗口显示前点击真实按钮。只检查模态返回值，不调用打开浏览器的 showAbout。
 void testAboutButtons() {
     for (int id : {213, 214, IDOK}) {
@@ -206,6 +208,7 @@ int main(int argc, char** argv) {
     winrt::init_apartment(winrt::apartment_type::single_threaded);
     ScopeExit apartment([] { winrt::uninit_apartment(); });
     testAboutButtons();
+    testWindowPicker();
     auto dir = fs::absolute("build") / ("resources-" + std::to_string(GetCurrentProcessId()));
     assert(fs::create_directory(dir));
     ScopeExit cleanup([&] {

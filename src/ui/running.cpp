@@ -23,7 +23,7 @@ fire_and_forget Session::scanWindows(std::weak_ptr<Session> weak, std::shared_pt
         co_await resume_background();
         OpenApps apps;
         EnumWindows(OpenApps::collect, reinterpret_cast<LPARAM>(&apps));
-        std::set<Key> open;
+        decltype(running) open;
         for (auto& [key, target] : *pins) {
             auto id = key.substr(7);
             if (target.empty()) {
@@ -36,8 +36,8 @@ fire_and_forget Session::scanWindows(std::weak_ptr<Session> weak, std::shared_pt
                     } catch (...) {
                     }
             }
-            if (apps.matches(id, target))
-                open.insert(key);
+            if (auto windows = apps.matches(id, target); !windows.empty())
+                open.emplace(key, std::move(windows));
         }
         co_await ui;
         auto s = weak.lock();
@@ -53,6 +53,51 @@ fire_and_forget Session::scanWindows(std::weak_ptr<Session> weak, std::shared_pt
             }
     } catch (...) {
         // 宿主退出时 UI 上下文可能已断开。
+    }
+}
+// 右键菜单打开期间窗口可能增减。重新枚举后再决定直接激活还是显示选择器。
+fire_and_forget Session::switchRunning(std::weak_ptr<Session> weak, Key key, Key target) {
+    try {
+        apartment_context ui;
+        auto foreground = GetForegroundWindow();
+        co_await resume_background();
+        OpenApps apps;
+        EnumWindows(OpenApps::collect, reinterpret_cast<LPARAM>(&apps));
+        auto windows = apps.matches(key.substr(7), target);
+        co_await ui;
+        auto s = weak.lock();
+        // XAML 关闭右键菜单后，焦点可能从弹出窗口返回宿主的主窗口。
+        auto current = GetForegroundWindow();
+        DWORD pid{};
+        GetWindowThreadProcessId(current, &pid);
+        if (!s || !s->active || (current != foreground && pid != GetCurrentProcessId()))
+            co_return;
+        if (windows.size() == 1 &&
+            windows.front().activate(MonitorFromWindow(current, MONITOR_DEFAULTTONEAREST)))
+            co_return;
+        if (windows.empty() || windows.size() > MAXDWORD / sizeof(AppWindow))
+            co_return;
+        // 开始菜单收起时系统会隐藏宿主的所有窗口。只把窗口标识交给托盘，不传标题或画面。
+        auto controller = s->controller;
+        DWORD trayPid{};
+        if (!GetWindowThreadProcessId(controller, &trayPid))
+            co_return;
+        AllowSetForegroundWindow(trayPid);
+        auto theme = s->main.ActualTheme() == ElementTheme::Dark ? pickerDark : pickerLight;
+        s.reset();
+        co_await resume_background();
+        COPYDATASTRUCT data{theme, DWORD(windows.size() * sizeof(AppWindow)), windows.data()};
+        DWORD_PTR result{};
+        if (!SendMessageTimeoutW(controller, WM_COPYDATA, WPARAM(current), LPARAM(&data),
+                                 SMTO_ABORTIFHUNG | SMTO_BLOCK, 1500, &result) || !result)
+            co_return;
+        // 系统菜单尚未释放前台权限时，托盘不能自行抢到焦点。由前台宿主完成交接。
+        co_await ui;
+        HWND picker = reinterpret_cast<HWND>(result);
+        DWORD owner{};
+        if (GetWindowThreadProcessId(picker, &owner) && owner == trayPid && GetForegroundWindow() == current)
+            SetForegroundWindow(picker);
+    } catch (...) {
     }
 }
 } // namespace plusmenu::ui

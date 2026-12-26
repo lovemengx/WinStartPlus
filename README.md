@@ -105,7 +105,9 @@ WinStartPlus 在 Windows 原有的开始菜单中调整固定区的显示方式�
 | 想做什么 | 怎么操作 |
 | --- | --- |
 | 添加或移除应用 | 沿用 Windows 的“固定到开始”和“取消固定”。新应用出现在最下方的细线下面，全部归组后细线消失。 |
-| 应用右键菜单 | 只显示应用支持的命令，依次为管理员运行选项、文件和图标位置、固定操作及卸载。已固定到任务栏时可选择“从任务栏取消固定”。 |
+| 应用右键菜单 | 只显示应用支持的命令，依次为切换至正在运行、管理员运行选项、文件和图标位置、固定操作及卸载。已固定到任务栏时可选择“从任务栏取消固定”。 |
+| 切换至正在运行 | 检测到可切换窗口时，右键菜单首项会显示此命令。只有一个窗口时直接切换，已最小化的窗口会恢复。多个窗口时，缩略图按顺序编号，滚动时编号保持不变。单击缩略图或用方向键选择后按 Enter。每行最多 3 个窗口，放不下时可用滚轮、右侧滚动条或 Page Up、Page Down 纵向滚动，Home 和 End 可跳到首尾，按 Esc 或单击外部取消。左键启动行为不变。 |
+| 多屏切换 | 选择器在打开开始菜单的显示器上出现。选中的窗口会移到该屏，尽量保留原来的位置、大小和最大化状态，其他窗口留在原屏。如果 Windows 拒绝移动管理员窗口，WinStartPlus 会请求一次 UAC 授权。允许后由临时进程移动选中的窗口并退出，取消则尝试在原屏恢复。托盘程序保持原有权限。 |
 | 定位文件 | “打开文件所在位置”会在资源管理器中选中应用的实际目标文件。“打开图标所在位置”调用 Windows 的定位命令，通常会选中开始菜单中的快捷方式（`.lnk`）。 |
 | 默认以管理员身份运行 | 右键点击支持管理员运行的应用，勾选“默认以管理员身份运行”。磁贴右下角会出现空心盾牌。单击该磁贴时，开始菜单会先收起，随后 Windows 按系统设置请求授权。取消勾选可恢复普通启动。此设置按应用保存，不改变快捷方式。 |
 | 创建分组 | 把下方图标拖入上方分组即可加入，拖到分隔线或提示文字上即可新建分组。也可拖到两组之间或磁贴下方的空白处。将鼠标移到空白标题处，点击“命名组”，输入组名后按回车。 |
@@ -118,7 +120,7 @@ WinStartPlus 在 Windows 原有的开始菜单中调整固定区的显示方式�
 
 磁贴的横向和纵向间距均为 2 个逻辑像素。
 
-- **运行状态**　应用有打开或最小化的窗口时，磁贴底部中央显示一条短线。只在后台运行的应用、无法识别窗口归属的应用可能不显示。打开开始菜单后自动刷新。
+- **运行状态**　应用有打开或最小化的窗口时，磁贴底部中央显示一条短线。只在后台运行的应用、无法识别窗口归属的应用可能不显示。打开开始菜单后自动刷新。多窗口预览由 Windows 桌面窗口管理器（DWM）实时绘制。最小化或暂停绘制的窗口可能停留在上一帧，无法注册预览时仍可按窗口标题选择。
 - **底栏快捷按钮**　最左侧是 Windows 原生电源按钮，右边是账户。底栏右侧的齿轮和设备图标可分别打开系统设置和设备管理器，悬停可查看名称。空间不足时这两个快捷按钮会一起隐藏，给账户、电源和升级信息留出位置。
 - **锁定布局**　右键点击磁贴区空白处，勾选“锁定布局”。锁定后不能拖动磁贴或分组、改名或删除分组、调整菜单和磁贴尺寸或切换图标文字。仍可启动应用、滚动浏览、折叠或展开分组。Windows 的固定项变化仍会同步。取消勾选即可恢复编辑，重启后保留选择。
 
@@ -178,7 +180,7 @@ Windows 负责维护固定项和文件夹成员。WinStartPlus 在原生固定�
 | 拖动磁贴 | [drag-surface.cpp](src/ui/drag-surface.cpp) 计算移动预览，[reorder-motion.h](src/ui/reorder-motion.h) 播放位移动画。[drop.cpp](src/ui/drop.cpp) 在松手后提交分组变化。排序热区覆盖整块磁贴，预览和松手时使用相同的插入边界。 |
 | 调整菜单和分组 | [resize.cpp](src/ui/resize.cpp) 按 [panel.h](src/core/panel.h) 的边界规则调整窗口。[groups.cpp](src/ui/groups.cpp) 处理改名、折叠和整组移动。两者都通过会话保存布局。 |
 | 右键与启动 | [folders.cpp](src/ui/folders.cpp) 根据 [app-menu.h](src/core/app-menu.h) 筛选和排列系统命令，加入定位目标和管理员复选框。[app-launch.cpp](src/ui/app-launch.cpp) 为已勾选的应用请求 Windows 管理员授权，普通单击沿用系统启动流程。 |
-| 运行状态和快捷按钮 | [running.cpp](src/ui/running.cpp) 在后台按窗口的应用标识或可执行文件路径匹配磁贴，更新 [app-launch.cpp](src/ui/app-launch.cpp) 创建的标记。[appearance.cpp](src/ui/appearance.cpp) 根据 [footer.h](src/core/footer.h) 分配的空间显示快捷按钮。 |
+| 运行状态和快捷按钮 | [running.cpp](src/ui/running.cpp) 在后台合并应用标识匹配的窗口和仅按可执行文件路径识别的窗口，按窗口句柄去重，更新 [app-launch.cpp](src/ui/app-launch.cpp) 创建的标记。点击切换命令后重新枚举窗口，只有一个窗口时直接激活，多个窗口时由托盘进程通过 [window-picker.h](src/platform/window-picker.h) 显示 DWM 缩略图。[appearance.cpp](src/ui/appearance.cpp) 根据 [footer.h](src/core/footer.h) 分配的空间显示快捷按钮。 |
 | 检查与安装升级 | [controller.cpp](src/update/controller.cpp) 调用 [network.cpp](src/update/network.cpp) 请求 Releases，由 [sources.cpp](src/update/sources.cpp) 选择来源并核对代理下载的文件。[releases.cpp](src/update/releases.cpp) 筛选版本和整理说明。[appearance.cpp](src/ui/appearance.cpp) 读取托盘窗口上的更新状态并显示进度。点击提醒后，宿主通知托盘进程打开 [dialog.cpp](src/update/dialog.cpp) 中的对话框。确认后由 [elevation.cpp](src/update/elevation.cpp) 检查权限，必要时启用独立的管理员进程下载与替换文件。[installer.cpp](src/update/installer.cpp) 负责校验程序和确认新版启动。[transaction.cpp](src/update/transaction.cpp) 负责临时备份、文件替换、失败回滚和清理。 |
 
 ## 构建与验证
