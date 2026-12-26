@@ -13,6 +13,42 @@ void Session::previewMove(size_t group, size_t gap) {
     reorder.show(group, gap, projection, dragOffsets, slots);
 }
 
+// 松手时直接把预览放到最终位置。跨组时源组可能少一行，不能沿用拖动时的占位坐标。
+void Session::commitDrop() {
+    pressed.clear();
+    drag.clear();
+    dragging = false;
+    reorder.stopMotion(false);
+    toggleZones(false);
+    if (state.pruneEmptyGroups())
+        pendingEdit = -1;
+    if (dragSurface) {
+        const GridPlan finalPlan(state, columns);
+        for (size_t g = 0; g < state.groups.size(); ++g) {
+            const auto& group = state.groups[g];
+            if (group.collapsed)
+                continue;
+            for (size_t i = 0; i < group.items.size(); ++i) {
+                const auto& key = group.items[i];
+                auto it = dragTiles.find(key);
+                if (it == dragTiles.end())
+                    continue;
+                const auto slot =
+                    state.tileSlot(finalPlan.starts[g], int(i), columns, Layout::headerHeight(group));
+                const auto old = slots.at(key);
+                const auto offset = dragOffsets.at(key);
+                if (offset.X() != slot.left - old.X)
+                    offset.X(slot.left - old.X);
+                if (offset.Y() != slot.top - old.Y)
+                    offset.Y(slot.top - old.Y);
+                if (!it->second.Opacity())
+                    it->second.Opacity(1.);
+            }
+        }
+    }
+    saveState();
+}
+
 void Session::settleFolder() {
     if (!dragSurface || transition.released)
         return;
@@ -57,7 +93,7 @@ void Session::beginDragSurface(bool snapshot) {
     const double extent = state.tile();
     for (size_t i = 0; i < ids.size(); ++i) {
         auto& key = ids[i];
-        if (key == drag || !slots.contains(key))
+        if (!slots.contains(key))
             continue;
         auto cell = containers[i];
         Canvas tile;
@@ -106,6 +142,11 @@ void Session::beginDragSurface(bool snapshot) {
         dragOffsets.emplace(key, offset);
         dragTiles.emplace(key, tile);
         dragSurface.Children().Append(tile);
+        if (key == drag) {
+            // 拖动中由系统绘制鼠标下的图标，提前准备好落点图像供松手时立即显示。
+            tile.Opacity(0.);
+            continue;
+        }
         if (snapshot)
             continue;
         if (Layout::isFolder(key)) {

@@ -79,18 +79,21 @@ function Start-Anchor([int]$x=72,[int]$y=168) {
     $script:anchor=Get-MenuFrame $script:region
     $script:deviations=[Collections.Generic.List[double]]::new()
 }
-function Test-Anchor {
-    $frame=Get-MenuFrame $script:region
+function Measure-IconDifference($reference,[Drawing.Rectangle]$region) {
+    $frame=Get-MenuFrame $region
     $sum=0
     for($j=0;$j -lt 28;$j+=3){
         for($k=0;$k -lt 28;$k+=3){
-            $a=$script:anchor.GetPixel($j,$k)
+            $a=$reference.GetPixel($j,$k)
             $b=$frame.GetPixel($j,$k)
             $sum+=[math]::Abs($a.R-$b.R)+[math]::Abs($a.G-$b.G)+[math]::Abs($a.B-$b.B)
         }
     }
     $frame.Dispose()
-    $script:deviations.Add([Math]::Round($sum/300,2))
+    return [Math]::Round($sum/300,2)
+}
+function Test-Anchor {
+    $script:deviations.Add((Measure-IconDifference $script:anchor $script:region))
 }
 function Complete-Anchor([string]$name) {
     $peak=($script:deviations|Measure-Object -Maximum).Maximum
@@ -197,7 +200,23 @@ function Test-Reorder {
         Start-Anchor 72 352
         $expected=@((Read-MenuLayout).groups.items)
         $expected[0],$expected[1]=$expected[1],$expected[0]
-        Invoke-MenuDrag 130 168 50 168 16 8 180 {Test-Anchor} 0
+        $moving=Get-MenuFrame ([Drawing.Rectangle]::new(116,154,28,28))
+        $target=[Drawing.Rectangle]::new(58,154,28,28)
+        $landing=[Collections.Generic.List[double]]::new()
+        $released=[Diagnostics.Stopwatch]::new()
+        try {
+            Invoke-MenuDrag 130 168 50 168 16 8 180 {
+                if([MenuMouse]::GetAsyncKeyState(1) -ge 0){
+                    if(!$released.IsRunning){$released.Start()}
+                    # 跳过鼠标松开前已提交给合成器的画面。
+                    if($released.ElapsedMilliseconds -ge 60){
+                        $landing.Add((Measure-IconDifference $moving $target))
+                    }
+                }
+                Test-Anchor
+            } 0
+        } finally {$moving.Dispose()}
+        Assert-Menu ($landing.Count -gt 0 -and ($landing|Measure-Object -Maximum).Maximum -lt 18) 'Dropped icon flickered'
         for($i=0;$i -lt 40;$i++){Test-Anchor;Wait-UI 12}
         Complete-Anchor "reorder$n"
         Assert-Menu (((Read-MenuLayout).groups.items -join '|') -ceq ($expected -join '|')) 'Unexpected reorder'

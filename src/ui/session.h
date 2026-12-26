@@ -200,6 +200,7 @@ class Session : public std::enable_shared_from_this<Session> {
 
     // 拖动快照、排序和文件夹悬停预览（drag-surface.cpp）
     void previewMove(size_t group, size_t gap);
+    void commitDrop();
     void settleFolder();
     void clearDragSurface();
     void beginDragSurface(bool snapshot = false);

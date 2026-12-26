@@ -37,12 +37,8 @@ void Session::newGroupZone(int x, int y, int width, int height, size_t gap, bool
 }
 
 void Session::newGroup(Key key, size_t gap) {
-    pressed.clear();
-    drag.clear();
-    dragging = false;
-    toggleZones(false);
     if (state.split(key, gap))
-        saveState();
+        commitDrop();
 }
 
 void Session::dropZone(int x, int y, int w, int h, size_t g, size_t gap, bool blank) {
@@ -65,16 +61,12 @@ void Session::dropZone(int x, int y, int w, int h, size_t g, size_t gap, bool bl
     }));
     zone.DragLeave(handler([](Session& s, auto, auto) { s.reorder.stopMotion(); }));
     zone.Drop(handler([g, gap](Session& s, auto, DragEventArgs e) {
-        s.reorder.stopMotion(false);
         if (s.dragGroup >= 0 || s.drag.empty())
             return;
         s.state.move(s.drag, g, gap);
         e.AcceptedOperation(DataPackageOperation::Move);
         e.Handled(true);
-        s.drag.clear();
-        s.pressed.clear();
-        s.dragging = false;
-        s.saveState();
+        s.commitDrop();
     }));
     zone.IsHitTestVisible(false);
     if (blank)
@@ -222,7 +214,7 @@ void Session::trackDrop() {
         break;
     case DropKind::Insert:
         state.move(key, target.group, target.gap);
-        saveState();
+        commitDrop();
         break;
     case DropKind::NativeFolder:
         rememberMerge(key);
