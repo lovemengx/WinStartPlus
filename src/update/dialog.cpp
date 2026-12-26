@@ -338,10 +338,7 @@ INT_PTR CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) noexcept try 
         return FALSE;
     case WM_COMMAND:
         if (d->about && (LOWORD(wp) == 213 || LOWORD(wp) == 214) && HIWORD(wp) == BN_CLICKED) {
-            auto url = LOWORD(wp) == 213 ? github : gitee;
-            if (INT_PTR(ShellExecuteW(w, L"open", url, nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
-                MessageBoxW(w, url, d->zh ? L"无法打开仓库，请手动访问" : L"Could not open repository",
-                            MB_ICONWARNING);
+            EndDialog(w, LOWORD(wp));
             return TRUE;
         }
         if (LOWORD(wp) != IDOK && LOWORD(wp) != IDCANCEL)
@@ -371,7 +368,14 @@ bool confirm(HWND owner, Confirmation action) {
 void showAbout(HWND owner) {
     const Releases empty;
     Dialog d{empty, owner, nullptr, true};
-    DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(210), owner, procedure, LPARAM(&d));
+    auto result =
+        DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(210), owner, procedure, LPARAM(&d));
+    if (result != 213 && result != 214)
+        return;
+    auto url = result == 213 ? github : gitee;
+    if (INT_PTR(ShellExecuteW(owner, L"open", url, nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+        MessageBoxW(owner, url, d.zh ? L"无法打开仓库，请手动访问" : L"Could not open repository",
+                    MB_ICONWARNING);
 }
 
 INT_PTR showDialog(HWND owner, const Releases& releases, ReviewPoll pollReview) {

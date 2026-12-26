@@ -1,7 +1,7 @@
 #include "../src/platform/open-apps.h"
 #include "../src/update/sources.h"
 #include "../src/update/installer.h"
-// 使用实际的对话框布局和绘制资源，不进入模态循环，也不显示窗口。
+// 使用实际的对话框布局和绘制资源，不显示窗口。
 #include "../src/update/dialog.cpp"
 #include <psapi.h>
 #include <tlhelp32.h>
@@ -44,6 +44,33 @@ Sample measure(int round) {
     return s;
 }
 
+// 在窗口显示前点击真实按钮。只检查模态返回值，不调用打开浏览器的 showAbout。
+void testAboutButtons() {
+    for (int id : {213, 214, IDOK}) {
+        const Releases empty;
+        Dialog about{empty, nullptr, nullptr, true};
+        struct Click {
+            Dialog& dialog;
+            int id;
+            HWND window{};
+        } click{about, id};
+        auto result = DialogBoxParamW(
+            GetModuleHandleW(nullptr), MAKEINTRESOURCEW(210), nullptr,
+            [](HWND w, UINT msg, WPARAM wp, LPARAM lp) -> INT_PTR {
+                if (msg != WM_INITDIALOG)
+                    return procedure(w, msg, wp, lp);
+                auto& test = *reinterpret_cast<Click*>(lp);
+                test.window = w;
+                SetWindowLongPtrW(w, DWLP_USER, LONG_PTR(&test.dialog));
+                SendDlgItemMessageW(w, test.id, BM_CLICK, 0, 0);
+                PostMessageW(w, WM_CLOSE, 0, 0);
+                return FALSE;
+            },
+            LPARAM(&click));
+        assert(result == id && click.window && !IsWindow(click.window));
+    }
+}
+
 void dialogs() {
     int closed = 0;
     auto rich = LoadLibraryExW(L"Msftedit.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -79,6 +106,7 @@ void dialogs() {
 int main() {
     winrt::init_apartment(winrt::apartment_type::single_threaded);
     ScopeExit apartment([] { winrt::uninit_apartment(); });
+    testAboutButtons();
     auto dir = fs::absolute("build") / ("resources-" + std::to_string(GetCurrentProcessId()));
     assert(fs::create_directory(dir));
     ScopeExit cleanup([&] {
