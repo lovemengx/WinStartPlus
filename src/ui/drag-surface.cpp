@@ -1,5 +1,4 @@
 #include "session.h"
-#include "drag-feedback.h"
 
 namespace plusmenu::ui {
 
@@ -7,7 +6,6 @@ namespace plusmenu::ui {
 void Session::previewMove(size_t group, size_t gap) {
     if (drag.empty() || group >= state.groups.size() || reorder.matches(group, gap))
         return;
-    highlightTarget({});
     reorder.stopMotion();
     const auto projection = plan.preview(state, drag, group, gap, columns);
     reorder.show(group, gap, projection, dragOffsets, slots);
@@ -55,7 +53,6 @@ void Session::settleFolder() {
     transition.finish(GetTickCount64());
     timer.Interval(std::chrono::milliseconds(16));
     reorder.stopMotion();
-    highlightTarget({});
     indicate(-1, 0);
     // Newly realized GridViewItems do not inherit the old cells' opacity.
     // Hide their common parent, leaving the sibling Canvas and modal intact.
@@ -71,11 +68,7 @@ void Session::clearDragSurface() {
     }
     if (!dragSurface)
         return;
-    highlightTarget({});
     dragTiles.clear();
-    for (auto& [host, token] : folderDragHandlers)
-        host.DragOver(token);
-    folderDragHandlers.clear();
     dragVisibility.restore();
     removeChild(overlay, dragSurface);
     dragOffsets.clear();
@@ -84,12 +77,11 @@ void Session::clearDragSurface() {
 
 void Session::beginDragSurface(bool snapshot) {
     snapshot |= transition.fromFolder;
-    // The native GridView animates its entire flat list during a drag. Keep its
-    // hit testing and folder handlers live underneath a non-interactive tile layer.
+    // 使用独立快照，避免原生列表动画影响分组位置。
     if (dragSurface || (drag.empty() && !snapshot) || !overlay || containers.size() != ids.size())
         return;
     dragSurface = Canvas();
-    dragSurface.IsHitTestVisible(false);
+    dragSurface.IsHitTestVisible(transition.fromFolder);
     const double extent = state.tile();
     for (size_t i = 0; i < ids.size(); ++i) {
         auto& key = ids[i];
@@ -100,6 +92,16 @@ void Session::beginDragSurface(bool snapshot) {
         tile.Width(extent);
         tile.Height(extent);
         tile.Background(tileBrush);
+        // 从已有文件夹移出时仍允许放到空白处，但不能落入另一块磁贴。
+        if (transition.fromFolder) {
+            tile.AllowDrop(true);
+            DragEventHandler reject = [](auto&&, DragEventArgs e) {
+                e.AcceptedOperation(DataPackageOperation::None);
+                e.Handled(true);
+            };
+            tile.DragOver(reject);
+            tile.Drop(reject);
+        }
         auto copyImage = [&](const Image& src, double x, double y, double size) {
             Image copy;
             copy.Source(src.Source());
@@ -145,50 +147,21 @@ void Session::beginDragSurface(bool snapshot) {
         if (key == drag) {
             // 拖动中由系统绘制鼠标下的图标，提前准备好落点图像供松手时立即显示。
             tile.Opacity(0.);
-            continue;
         }
-        if (snapshot)
-            continue;
-        if (Layout::isFolder(key)) {
-            if (auto wrapper = find(cell, L"DroppedFlickerWorkaroundWrapper"))
-                dragVisibility.put(wrapper, Panel::BackgroundProperty(), clearBrush());
-            // Keep the native folder visible to Windows. Only replace its artwork.
-            auto host = find(cell, L"LogosContainer");
-            for (const auto& view : folders.views()) {
-                if (view.host != host)
-                    continue;
-                dragVisibility.hide(view.grid);
-                if (auto caption = find(cell, L"DisplayName"))
-                    dragVisibility.put(caption, UIElement::OpacityProperty(), box_value(0.));
-                dragVisibility.put(view.host, UIElement::AllowDropProperty(), box_value(true));
-                auto token = view.host.DragOver(handler([](Session& s, auto, DragEventArgs e) {
-                    // Leave Drop unhandled so the system commits the folder membership.
-                    if (!s.drag.empty() && !Layout::isFolder(s.drag)) {
-                        hideMoveBadge(e);
-                        e.AcceptedOperation(DataPackageOperation::Move);
-                    }
-                }));
-                folderDragHandlers.emplace_back(view.host, token);
-                break;
-            }
-        } else
-            dragVisibility.put(cell, UIElement::OpacityProperty(), box_value(0.));
     }
     overlay.Children().InsertAt(0, dragSurface);
-    if (snapshot)
-        dragVisibility.put(list, UIElement::OpacityProperty(), box_value(0.));
+    dragVisibility.put(list, UIElement::OpacityProperty(), box_value(0.));
 }
 
 void Session::toggleZones(bool on) {
     if (!on) {
         reorder.stopMotion();
-        // 松手时原生网格可能仍在撤销文件夹悬停和插入动画。保留预览，
+        // 松手时原生网格可能仍在撤销拖动动画。保留预览，
         // 由 layout 在同一帧换成新顺序的快照，避免露出未对齐的原生磁贴。
         if (zonesEnabled && dragSurface && !transition.released && !resizingSurface) {
             reorderPending = true;
             dirty = true;
             dragVisibility.put(list, UIElement::OpacityProperty(), box_value(0.));
-            highlightTarget({});
             timer.Interval(std::chrono::milliseconds(16));
         } else if (!transition.released && !reorderPending)
             clearDragSurface();
@@ -210,118 +183,6 @@ void Session::followDrag() {
     // Compensate using the original UI containers, not shifting native indices.
     if (!reorder.active() && list.Items().Size() == ids.size() && containers.size() == ids.size())
         position();
-    // 悬停后系统可能给拖动项临时留空一格。根据控件真实位移补偿一次，
-    // 以免把相邻应用交给 Windows 合并。
-    if (!highlighted.empty() && !Layout::isFolder(highlighted) && offsets.contains(highlighted)) {
-        auto delta = offsets.at(highlighted);
-        if (auto shift = list.RenderTransform().try_as<TranslateTransform>()) {
-            double x = delta.X(), y = delta.Y();
-            NativeDropGrid grid(columns, int(list.ActualWidth()));
-            if (grid.isNeighborShift(x, y)) {
-                shift.X(shift.X() + x);
-                shift.Y(shift.Y() + y);
-                position();
-            }
-        }
-    }
-    rememberMerge(drag);
-    if (reorder.active() || GetTickCount64() - mergeTime > 120)
-        highlightTarget({});
-    else
-        highlightTarget(mergeTarget);
-    if (folderZoom) {
-        double t = std::min(1., double(GetTickCount64() - zoomStart) / 120.);
-        double scale = 1 + std::min(.08, 6. / state.tile()) * (1 - (1 - t) * (1 - t));
-        folderZoom.ScaleX(scale);
-        folderZoom.ScaleY(scale);
-    }
-}
-
-void Session::alignNativeTarget(const Key& key) {
-    // Windows 按原始列表行列判断合并目标。将隐藏的命中层对齐到目标磁贴，
-    // 鼠标和预览仍使用固定的 overlay 坐标，松手或离开时由 hintChanges 还原。
-    auto index = std::find(ids.begin(), ids.end(), key);
-    if (index != ids.end() && slots.contains(key)) {
-        int nativeIndex = int(index - ids.begin());
-        auto wrap = list.ItemsPanelRoot().as<ItemsWrapGrid>();
-        NativeDropGrid grid(columns, int(list.ActualWidth()));
-        hintChanges.put(wrap, ItemsWrapGrid::MaximumRowsOrColumnsProperty(), box_value(grid.columns));
-        hintChanges.put(wrap, ItemsWrapGrid::ItemWidthProperty(), box_value(double(grid.width)));
-        hintChanges.put(wrap, ItemsWrapGrid::ItemHeightProperty(), box_value(double(grid.height)));
-        auto dest = slots.at(key);
-        TranslateTransform shift;
-        shift.X(dest.X + state.tile() / 2. - grid.centerX(nativeIndex));
-        shift.Y(dest.Y + state.tile() / 2. - grid.centerY(nativeIndex));
-        hintChanges.put(list, UIElement::RenderTransformProperty(), shift);
-        position();
-    }
-}
-
-void Session::highlightTarget(const Key& key) {
-    if (highlighted == key)
-        return;
-    folderZoom = nullptr;
-    hintChanges.restore();
-    highlighted.clear();
-    if (active && !transition.released && list.Items().Size() == ids.size() &&
-        containers.size() == ids.size())
-        position();
-    if (!dragTiles.contains(key) || Layout::isFolder(drag))
-        return;
-    highlighted = key;
-    alignNativeTarget(key);
-    auto tile = dragTiles.at(key);
-    auto accent = Windows::UI::ViewManagement::UISettings().GetColorValue(
-        Windows::UI::ViewManagement::UIColorType::Accent);
-    accent.A = 38;
-    hintChanges.put(tile, Panel::BackgroundProperty(), SolidColorBrush(accent));
-    if (Layout::isFolder(key)) {
-        // Scale the visual copy only. Native drop bounds and all nine slots stay anchored.
-        folderZoom = ScaleTransform();
-        folderZoom.CenterX(state.tile() * .5);
-        folderZoom.CenterY(state.tile() * .5);
-        zoomStart = GetTickCount64();
-        hintChanges.put(tile, UIElement::RenderTransformProperty(), folderZoom);
-        return;
-    }
-    for (auto child : tile.Children()) {
-        if (auto caption = child.try_as<TextBlock>()) {
-            hintChanges.hide(caption);
-            continue;
-        }
-        // Make space for the native drag image without changing its hit test.
-        CompositeTransform corner;
-        corner.ScaleX(.52);
-        corner.ScaleY(.52);
-        corner.TranslateX(5 - (state.tile() - state.iconSize()) * .26);
-        corner.TranslateY(5 - state.iconTop() * .52);
-        hintChanges.put(child, UIElement::RenderTransformProperty(), corner);
-    }
-}
-
-void Session::rememberMerge(const Key& key) {
-    POINT mouse{};
-    if (!GetCursorPos(&mouse))
-        return;
-    auto o = origin(overlay, nullptr);
-    double x = (mouse.x - screen.left) / dpi - o.X, y = (mouse.y - screen.top) / dpi - o.Y;
-    observeCenter(key, x, y);
-}
-
-void Session::observeCenter(const Key& key, double x, double y) {
-    for (auto& [other, slot] : slots) {
-        if (key != other && x >= slot.X + state.pitch() / 4 && x < slot.X + state.pitch() * 3 / 4 &&
-            y >= slot.Y && y < slot.Y + state.tile()) {
-            if (Layout::isFolder(other) && !Layout::isFolder(key))
-                reorder.stopMotion();
-            mergeTarget = other;
-            mergeSource = key;
-            mergeTime = GetTickCount64();
-            if (dragSurface && !reorder.active())
-                highlightTarget(other);
-            return;
-        }
-    }
 }
 
 } // namespace plusmenu::ui

@@ -98,7 +98,7 @@ void testRepeatedChanges(const wchar_t* file) {
         state.showLabels = cycle % 3 != 0;
         auto width = cycle % 2 ? minimumPanel(state.tile()).width : 1440;
         state.screens[L"screen"] = {0, 0, width, minimumPanel(state.tile()).height};
-        assert(state.reconcile({L"A", L"folder@1", L"B", L"C"}, L"folder@1", L"D"));
+        assert(state.reconcile({L"A", L"folder@1", L"B", L"C"}));
         assert(state.groups[0].items == std::vector<Key>({L"A", L"folder@1", L"B"}));
         assert(state.groups[2].items == std::vector<Key>{L"C"});
         assert(state.reconcile(pins));
@@ -229,7 +229,7 @@ int main() {
         full.groups[0].items.push_back(std::to_wstring(i));
     full.groups[1].items = {L"new"};
     assert(full.rowGap(790, 0, 10, 10) == 10);
-    assert(full.rowGap(9 * 74 + 36, 0, 10, 10) == -1);
+    assert(full.rowGap(9 * 74 + 36, 0, 10, 10) == 9);
     assert(full.rowGap(9 * 74 + 60, 0, 10, 10) == 10);
     assert(full.rowGap(9 * 74 + 5, 0, 10, 10) == 9);
     auto projected = full;
@@ -297,15 +297,13 @@ int main() {
     Layout merge;
     merge.groups = {
         {L"src", false, {L"1", L"2"}}, {L"dst", false, {L"3", L"4", L"5"}}, {L"", false, {L"6"}, true}};
-    auto upgrade = merge;
     const std::vector<Key> merged{L"1", L"3", L"folder@1", L"5", L"6"};
-    assert(merge.reconcile(merged, L"4", L"2"));
+    assert(merge.reconcile(merged));
     assert(merge.groups[0].items == std::vector<Key>({L"1"}));
     assert(merge.groups[1].items == std::vector<Key>({L"3", L"folder@1", L"5"}));
     assert(merge.groups[2].items == std::vector<Key>({L"6"}));
-    assert(upgrade.reconcile(merged) && upgrade.groups[1].items == merge.groups[1].items);
     auto existing = merge;
-    assert(existing.reconcile({L"3", L"folder@1", L"5", L"6"}, L"folder@1", L"1"));
+    assert(existing.reconcile({L"3", L"folder@1", L"5", L"6"}));
     assert(existing.groups[0].items.empty());
     assert(existing.groups[1].items == merge.groups[1].items && existing.folderOrder == merge.folderOrder);
     save(merge, file);

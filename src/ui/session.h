@@ -80,8 +80,6 @@ class Session : public std::enable_shared_from_this<Session> {
     std::vector<Key> ids;
     PinSync pinSync;
     std::map<Key, Inspectable> folderModels;
-    Key mergeTarget, mergeSource;
-    ULONGLONG mergeTime = 0;
 
     // 分组标题和整组移动
     std::vector<TextBox> editors;
@@ -122,13 +120,8 @@ class Session : public std::enable_shared_from_this<Session> {
     };
     std::vector<FolderGrid> folderGrids;
     Changes dragVisibility;
-    std::vector<std::pair<Grid, event_token>> folderDragHandlers;
     std::map<Key, TranslateTransform> dragOffsets;
     std::map<Key, Canvas> dragTiles;
-    Key highlighted;
-    ScaleTransform folderZoom{nullptr};
-    ULONGLONG zoomStart = 0;
-    Changes hintChanges;
     ReorderMotion reorder;
     FE activeFolder{nullptr};
 
@@ -198,7 +191,7 @@ class Session : public std::enable_shared_from_this<Session> {
     void installDrag();
     void trackDrop();
 
-    // 拖动快照、排序和文件夹悬停预览（drag-surface.cpp）
+    // 拖动快照、排序和已有文件夹移出（drag-surface.cpp）
     void previewMove(size_t group, size_t gap);
     void commitDrop();
     void settleFolder();
@@ -206,10 +199,6 @@ class Session : public std::enable_shared_from_this<Session> {
     void beginDragSurface(bool snapshot = false);
     void toggleZones(bool on);
     void followDrag();
-    void alignNativeTarget(const Key& key);
-    void highlightTarget(const Key& key);
-    void rememberMerge(const Key& key);
-    void observeCenter(const Key& key, double x, double y);
 
     // 窗口边界与紧凑布局（resize.cpp）
     void locate();

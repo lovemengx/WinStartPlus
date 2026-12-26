@@ -1,34 +1,11 @@
 #pragma once
 #include "layout.h"
-#include <cmath>
 
 namespace plusmenu {
-// Windows 11 的原生合并热区基于 96×84 的列表单元。按逻辑像素计算，
-// 让用户看到的磁贴中心与系统负责接收 Drop 的单元中心重合。
-struct NativeDropGrid {
-    static constexpr int width = 96, height = 84;
-    int columns;
-    NativeDropGrid(int visibleColumns, int available)
-        : columns(std::clamp(available / width, 1, visibleColumns)) {}
-    // 只补偿相邻格的位移，包括换行。切换网格尺寸时的中间坐标不能参与补偿。
-    bool isNeighborShift(double x, double y) const {
-        auto same = [](double a, double b) { return std::abs(a - b) < 0.75; };
-        return (same(std::abs(x), width) && same(y, 0)) ||
-               (same(std::abs(y), height) && same(x, -std::copysign((columns - 1) * width, y)));
-    }
-    int centerX(int index) const {
-        return index % columns * width + width / 2;
-    }
-    int centerY(int index) const {
-        return index / columns * height + height / 2;
-    }
-};
-
 enum class DropKind {
     Ignore,
     NewGroup,
-    Insert,
-    NativeFolder
+    Insert
 };
 struct DropTarget {
     DropKind kind = DropKind::Ignore;
@@ -126,9 +103,6 @@ struct GridPlan {
         if (localY < 0)
             return {DropKind::Insert, index, group.items.size()};
         int gap = state.rowGap(x, localY / state.row(), columns, int(group.items.size()));
-        // 中央区域交给原生文件夹逻辑，不能在此处同时写入本地排序。
-        if (gap < 0)
-            return {DropKind::NativeFolder, index};
         return {DropKind::Insert, index, size_t(gap)};
     }
 };

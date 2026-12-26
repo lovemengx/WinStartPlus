@@ -102,10 +102,9 @@ void Session::layout() {
             auto rect = state.tileSlot(y, int(j), columns, header);
             int a = rect.left, b = rect.top;
             slots[g.items[j]] = {float(a), float(b)};
-            dropZone(x + a, b, pitch / 4, row, idx, j);
-            // 不能整除时把余数留给右边缘，避免两块磁贴之间漏掉一个像素。
-            int right = pitch * 3 / 4;
-            dropZone(x + a + right, b, pitch - right, row, idx, j + 1);
+            const int split = state.insertSplit();
+            dropZone(x + a, b, split, row, idx, j);
+            dropZone(x + a + split, b, pitch - split, row, idx, j + 1);
         }
         int count = int(g.items.size());
         for (int first = 0; first < count; first += columns) {

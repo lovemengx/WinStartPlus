@@ -136,23 +136,6 @@ void testDropTargets() {
     assert(dragPlan.groupShift(0, 0, 3) == 128);
     assert(dragPlan.groupShift(1, 0, 3) == -92);
     assert(dragPlan.groupShift(0, 0, -1) == 0);
-    // 实测回归：第 25 个系统应用被移到了第二组第一列，不能落在第 23 个应用上。
-    NativeDropGrid native(11, 1920);
-    assert(native.isNeighborShift(-96, 0));
-    assert(native.isNeighborShift(960, -84));
-    assert(native.isNeighborShift(-960, 84));
-    assert(!native.isNeighborShift(95, 60));
-    assert(!native.isNeighborShift(0, 0));
-    assert(native.centerX(24) == 240 && native.centerY(24) == 210);
-    assert(native.centerX(22) == 48 && native.centerY(22) == 210);
-    for (int width : {0, 56, 120, 721, 980, 1920, 3840}) {
-        NativeDropGrid grid(32, width);
-        for (int index = 0; index < 100; index++) {
-            int col = grid.centerX(index) / grid.width, row = grid.centerY(index) / grid.height;
-            assert(row * grid.columns + col == index);
-            assert(grid.centerX(index) < std::max(width, grid.width));
-        }
-    }
     for (int tile = Layout::minTile; tile <= Layout::maxTile; ++tile) {
         Layout layout;
         layout.tileSize = tile;
@@ -168,17 +151,29 @@ void testDropTargets() {
         const GridPlan first(layout, 1);
         assert(first.hitTest(layout, 1, 1, 12).kind == DropKind::NewGroup);
         assert(first.hitTest(layout, 1, tile / 2, 35).kind == DropKind::NewGroup);
-        assert(first.hitTest(layout, 1, tile / 2, 36).kind == DropKind::NativeFolder);
+        assert(first.hitTest(layout, 1, tile / 2, 36).kind == DropKind::Insert);
         layout.split(L"A", 0);
         layout.move(L"B", 0, 1);
         layout.split(L"C", 1);
         const GridPlan full(layout, 2);
         auto hint = full.hitTest(layout, 2, tile / 2, full.starts.back() + 20);
         assert(hint.kind == DropKind::NewGroup && hint.group == layout.groupCount());
-        assert(full.hitTest(layout, 2, tile / 2, full.starts.back() + 32).kind == DropKind::NativeFolder);
+        assert(full.hitTest(layout, 2, tile / 2, full.starts.back() + 32).kind == DropKind::Insert);
         int y = full.starts[0] + Layout::headingHeight + tile / 2;
         assert(full.hitTest(layout, 2, 0, y).gap == 0);
-        assert(full.hitTest(layout, 2, tile / 2, y).kind == DropKind::NativeFolder);
+        // 所有尺寸（含奇数）逐像素覆盖两块磁贴及其间距，中央不再留空。
+        for (int x = 0; x < 2 * layout.pitch(); ++x) {
+            auto target = full.hitTest(layout, 2, x, y);
+            assert(target.kind == DropKind::Insert && target.group == 0);
+            assert(target.gap == size_t(x / layout.pitch() + (x % layout.pitch() > tile / 2)));
+        }
+        auto moved = layout;
+        auto center = full.hitTest(moved, 2, tile / 2, y);
+        moved.move(L"B", center.group, center.gap);
+        assert(moved.groups[0].items == std::vector<Key>({L"B", L"A"}));
+        moved.move(L"C", center.group, center.gap);
+        assert(moved.groups[0].items == std::vector<Key>({L"C", L"B", L"A"}));
+        assert(moved.folderOrder.empty());
         auto tail = full.hitTest(layout, 2, layout.pitch() * 2 - 1, y);
         assert(tail.kind == DropKind::Insert && tail.group == 0 && tail.gap == 2);
         auto over = full.preview(layout, L"D", 0, tail.gap, 2);
@@ -225,7 +220,4 @@ void testPinSync() {
     assert(!sync.ready(pins, {L"folder@1"}, transition, 1360));
     assert(!sync.ready(pins, {L"folder@1"}, transition, 1459));
     assert(sync.ready(pins, {L"folder@1"}, transition, 1460));
-    assert(PinSync::waitingForFolder({}, L"B", 749, false));
-    assert(!PinSync::waitingForFolder({}, L"B", 750, false));
-    assert(!PinSync::waitingForFolder({}, L"B", 300, true));
 }

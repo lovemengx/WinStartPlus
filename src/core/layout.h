@@ -129,24 +129,24 @@ struct Layout {
     Bounds tileSlot(int top, int index, int cols, int header = headingHeight) const {
         return {index % cols * pitch(), top + header + index / cols * row(), tile(), tile()};
     }
-    // Return a gap in the original row. The central region belongs to Windows folders.
+    // 整个磁贴都用于排序，中央像素插到前面。预览与松手兜底共用这条边界。
+    int insertSplit() const {
+        return pitch() / 2;
+    }
     int rowGap(int x, int rowIndex, int cols, int count) const {
         int start = rowIndex * cols;
         int end = std::min(count, start + cols);
         if (x >= (end - start) * pitch())
             return end;
-        int within = x % pitch();
-        if (within >= pitch() / 4 && within < pitch() * 3 / 4)
-            return -1;
-        return start + x / pitch() + (within >= pitch() * 3 / 4);
+        return start + x / pitch() + (x % pitch() >= insertSplit());
     }
     static bool isFolder(const Key& key) {
         return key.starts_with(L"folder@");
     }
     // Folder containers have no AutomationId. Remember their native order independently
-    // of the group order, and use the drop target as the replacement slot.
+    // of the group order.
     // Windows 决定哪些应用仍被固定，本地只维护分组和相对次序。
-    bool reconcile(const std::vector<Key>& pins, const Key& target = {}, const Key& source = {}) {
+    bool reconcile(const std::vector<Key>& pins) {
         std::set<Key> remaining(pins.begin(), pins.end());
         bool changed = false;
         std::vector<Key> folders;
@@ -164,9 +164,9 @@ struct Layout {
             for (auto& g : groups) {
                 for (size_t j = 0; j < g.items.size(); ++j) {
                     auto& old = g.items[j];
-                    if (remaining.contains(old) || old == source || isFolder(old))
+                    if (remaining.contains(old) || isFolder(old))
                         continue;
-                    int rank = old == target ? 100 : 0;
+                    int rank = 0;
                     if (i && j && pins[i - 1] == g.items[j - 1])
                         rank += 4;
                     if (i + 1 < pins.size() && j + 1 < g.items.size() && pins[i + 1] == g.items[j + 1])

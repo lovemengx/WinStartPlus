@@ -218,8 +218,6 @@ void Session::checkFolder() {
                     s.clearDragSurface();
                 if (s.dragSurface || s.ids.empty() || s.containers.size() != s.ids.size())
                     return;
-                s.mergeSource.clear();
-                s.mergeTarget.clear();
                 s.pressed.clear();
                 s.transition.fromFolder = true;
                 s.beginDragSurface();

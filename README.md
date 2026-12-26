@@ -47,8 +47,8 @@
 | 创建分组 | 把下方图标拖入上方分组即可加入，拖到分隔线或提示文字上即可新建分组。也可拖到两组之间或磁贴下方的空白处。将鼠标移到空白标题处，点击“命名组”，输入组名后按回车。 |
 | 移动或删除整组 | 鼠标移到组名上，拖动右侧双横线，移到其他组标题、组间边界或末组下方。看到整组高亮预览后松手即可调整顺序，移出有效位置或按 Esc 可取消。点击垃圾桶可删除分组，应用会移到底部，仍然保持固定。没有名称且没有图标的分组会自动删除，有名称的空组会保留。 |
 | 折叠分组或改名 | 右键点击组标题，选择“折叠”“展开”或“重命名”。也可以单击标题改名，按 Esc 取消。 |
-| 移动应用 | 拖到另一块磁贴的左边或右边，看到插入位置预览后松手。拖到行尾空白处可加入该组，满行自动换行。 |
-| 整理文件夹 | 将应用拖到另一个应用正中央创建文件夹。拖到已有文件夹中央，等磁贴略微放大后松手即可加入。 |
+| 移动应用 | 拖到目标磁贴左半边插到前面，右半边插到后面，看到预览后松手。拖到行尾空白处可加入该组，满行自动换行。 |
+| 已有文件夹 | 可以打开或移动 Windows 已有的文件夹。将应用拖到磁贴中央只会调整顺序，不会创建文件夹或向已有文件夹添加应用。 |
 
 ## 调整外观
 
@@ -109,7 +109,7 @@ Windows 负责维护固定项和文件夹成员。WinStartPlus 在原生固定�
 
 | 操作 | 处理过程 |
 | --- | --- |
-| 拖动磁贴 | [drag-surface.cpp](src/ui/drag-surface.cpp) 计算移动预览，[reorder-motion.h](src/ui/reorder-motion.h) 播放位移动画。[drop.cpp](src/ui/drop.cpp) 在松手后提交分组变化。拖到磁贴中央时由 Windows 处理文件夹合并，随后重新同步。 |
+| 拖动磁贴 | [drag-surface.cpp](src/ui/drag-surface.cpp) 计算移动预览，[reorder-motion.h](src/ui/reorder-motion.h) 播放位移动画。[drop.cpp](src/ui/drop.cpp) 在松手后提交分组变化。排序热区覆盖整块磁贴，预览和松手时使用相同的插入边界。 |
 | 调整菜单和分组 | [resize.cpp](src/ui/resize.cpp) 按 [panel.h](src/core/panel.h) 的边界规则调整窗口。[groups.cpp](src/ui/groups.cpp) 处理改名、折叠和整组移动。两者都通过会话保存布局。 |
 | 右键与启动 | [folders.cpp](src/ui/folders.cpp) 根据 [app-menu.h](src/core/app-menu.h) 筛选和排列系统命令，加入定位目标和管理员复选框。[app-launch.cpp](src/ui/app-launch.cpp) 为已勾选的应用请求 Windows 管理员授权，普通单击沿用系统启动流程。 |
 | 运行状态和快捷按钮 | [running.cpp](src/ui/running.cpp) 在后台按窗口的应用标识或可执行文件路径匹配磁贴，更新 [app-launch.cpp](src/ui/app-launch.cpp) 创建的标记。[appearance.cpp](src/ui/appearance.cpp) 根据 [footer.h](src/core/footer.h) 分配的空间显示快捷按钮。 |

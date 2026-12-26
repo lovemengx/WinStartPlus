@@ -140,9 +140,6 @@ bool Session::synchronizePins() {
     }
     if (transition.released)
         dirty = true;
-    if (PinSync::waitingForFolder(keys, mergeTarget, now - mergeTime,
-                                  liveFolders.size() > folderModels.size()))
-        return false;
     pinSync.clear();
     folderModels = std::move(liveFolders);
     if (containers != realized) {
@@ -151,8 +148,7 @@ bool Session::synchronizePins() {
     }
     if (keys != ids) {
         ids = keys;
-        bool recent = GetTickCount64() - mergeTime < 4000;
-        bool changed = recent ? state.reconcile(ids, mergeTarget, mergeSource) : state.reconcile(ids);
+        bool changed = state.reconcile(ids);
         if (firstRun && !ids.empty()) {
             firstRun = false;
             changed |= state.createDefaultGroup(tr(L"默认分组", L"Default group"));

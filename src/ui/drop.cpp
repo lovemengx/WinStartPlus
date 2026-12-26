@@ -85,20 +85,6 @@ void Session::installDrag() {
         host.DragEnter(enter);
         host.DragOver(over);
     });
-    DragEventHandler observe = handler([](Session& s, auto, DragEventArgs e) {
-        if (s.drag.empty())
-            return;
-        hideMoveBadge(e);
-        auto p = e.GetPosition(s.overlay);
-        s.observeCenter(s.drag, p.X, p.Y);
-    });
-    if (auto boxed = observe.try_as<Inspectable>()) {
-        list.AddHandler(UIElement::DragOverEvent(), boxed, true);
-        clean.push_back([boxed, grid = list] { grid.RemoveHandler(UIElement::DragOverEvent(), boxed); });
-    } else {
-        auto token = list.DragOver(observe);
-        clean.push_back([token, grid = list] { grid.DragOver(token); });
-    }
     auto blank = panel.ContextRequested(handler([](Session& s, auto, ContextRequestedEventArgs e) {
         Point p{};
         if (e.Handled() || !e.TryGetPosition(s.list, p))
@@ -125,8 +111,6 @@ void Session::installDrag() {
             }
             if (!s.state.locked && point.Properties().IsLeftButtonPressed()) {
                 s.pressed = key;
-                s.mergeTarget.clear();
-                s.mergeSource.clear();
                 GetCursorPos(&s.firstPoint);
                 s.dragging = false;
             }
@@ -143,29 +127,37 @@ void Session::installDrag() {
     }
     auto start = list.DragItemsStarting(handler([](Session& s, auto, DragItemsStartingEventArgs e) {
         s.restoreClick();
-        if (s.state.locked) {
+        if (s.state.locked || e.Items().Size() != 1) {
             e.Cancel(true);
             return;
         }
-        if (e.Items().Size()) {
-            if (s.transition.released || s.revealAt || s.reorderPending)
-                s.clearDragSurface();
-            auto c = s.list.ContainerFromItem(e.Items().GetAt(0)).try_as<FE>();
-            if (c)
-                s.drag = AutomationProperties::GetAutomationId(c);
-            if (s.drag.empty())
-                s.drag = s.pressed;
-            s.dragging = true;
-            s.timer.Interval(std::chrono::milliseconds(16));
-            s.toggleZones(true);
+        if (s.transition.released || s.revealAt || s.reorderPending)
+            s.clearDragSurface();
+        auto c = s.list.ContainerFromItem(e.Items().GetAt(0)).try_as<FE>();
+        if (c)
+            s.drag = AutomationProperties::GetAutomationId(c);
+        if (s.drag.empty())
+            s.drag = s.pressed;
+        if (!s.slots.contains(s.drag)) {
+            s.drag.clear();
+            e.Cancel(true);
+            return;
         }
+        s.dragging = true;
+        s.timer.Interval(std::chrono::milliseconds(16));
+        s.toggleZones(true);
+        if (!s.dragSurface) {
+            e.Cancel(true);
+            s.drag.clear();
+            s.pressed.clear();
+            s.dragging = false;
+            s.toggleZones(false);
+            return;
+        }
+        // 拖动由原生列表发起，只有上层的排序、分组热区可以接收落点。
+        s.dragVisibility.put(s.list, UIElement::IsHitTestVisibleProperty(), box_value(false));
     }));
     auto stop = list.DragItemsCompleted(handler([](Session& s, auto, auto) {
-        if (!s.drag.empty()) {
-            s.rememberMerge(s.drag);
-            if (s.mergeSource == s.drag && GetTickCount64() - s.mergeTime < 150)
-                s.settleFolder();
-        }
         if (!s.transition.released && !s.reorderPending && !s.revealAt)
             s.timer.Interval(std::chrono::milliseconds(150));
         s.drag.clear();
@@ -188,16 +180,10 @@ void Session::trackDrop() {
         if (std::abs(firstPoint.x - mouse.x) > 6 || std::abs(firstPoint.y - mouse.y) > 6) {
             dragging = true;
             drag = pressed;
-            rememberMerge(pressed);
         }
         return;
     }
     auto key = std::exchange(pressed, {});
-    if (dragging && dragSurface && !(GetAsyncKeyState(VK_ESCAPE) & 0x8000)) {
-        rememberMerge(key);
-        if (key == mergeSource && GetTickCount64() - mergeTime < 150)
-            settleFolder();
-    }
     drag.clear();
     toggleZones(false);
     if (!std::exchange(dragging, false) || (GetAsyncKeyState(VK_ESCAPE) & 0x8000))
@@ -215,9 +201,6 @@ void Session::trackDrop() {
     case DropKind::Insert:
         state.move(key, target.group, target.gap);
         commitDrop();
-        break;
-    case DropKind::NativeFolder:
-        rememberMerge(key);
         break;
     case DropKind::Ignore:
         break;

@@ -37,11 +37,5 @@ class PinSync {
     bool confirmCount(size_t previous, size_t observed, unsigned long long now) const {
         return observed >= previous || (observedOnce && now - firstSeen >= 650);
     }
-    // 两个应用先消失、文件夹稍后出现时，暂缓提交中间状态。
-    static bool waitingForFolder(const std::vector<Key>& observed, const Key& target,
-                                 unsigned long long elapsed, bool folderAdded) {
-        return !target.empty() && elapsed < 750 && !folderAdded &&
-               std::find(observed.begin(), observed.end(), target) == observed.end();
-    }
 };
 } // namespace plusmenu

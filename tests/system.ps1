@@ -1,5 +1,5 @@
-param([ValidateSet('Resize','Groups','Reorder','Appearance','Edges','FirstGroup','Folders','Stress','All')][string]$Scenario='All',
-      [ValidateRange(1,20)][int]$Repeats=2,[switch]$AllowPinChanges)
+param([ValidateSet('Resize','Groups','Reorder','Appearance','Edges','FirstGroup','NoMerge','Stress','All')][string]$Scenario='All',
+      [ValidateRange(1,20)][int]$Repeats=2)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\menu-input.ps1"
 $root=(Resolve-Path "$PSScriptRoot\..").Path
@@ -364,64 +364,22 @@ function Test-Stress {
     Complete-Anchor 'continuous-drag'
     Assert-Menu (((Read-MenuLayout).groups.items -join '|') -ceq ($items -join '|')) 'Continuous drag changed order'
 }
-function Test-Folders {
-    # 此用例仅供独立测试账户使用。原生文件夹会改变 Windows 固定项，不能靠恢复 JSON 撤销。
-    Assert-Menu ($AllowPinChanges -and $items.Count -eq 27) 'Requires -AllowPinChanges and 27 test pins'
-    Close-Menu
-    Stop-TestApp
-    $fixture=Get-Content "$backup\layout.json" -Raw|ConvertFrom-Json
-    $fixture.monitors[0].x=12
-    $fixture.monitors[0].y=30
-    $fixture.monitors[0].w=721
-    $fixture.monitors[0].h=990
-    $fixture.tileSize=56
-    $fixture.iconSize=29
-    $fixture.showLabels=$false
-    $fixture | Add-Member -NotePropertyName locked -NotePropertyValue $false -Force
-    $fixture.groups=@()
-    $fixture|ConvertTo-Json -Depth 8|Set-Content $layoutFile -Encoding utf8NoBOM
-    Start-TestApp
-    Open-Menu
-    Wait-UI 700
-    $pins=@((Read-MenuLayout).groups.items)
-    Assert-Menu ($pins.Count -eq 27) 'Incomplete pin snapshot'
-    Close-Menu
-    Stop-TestApp
-    $fixture.groups=@(
-        @{name='A';ungrouped=$false;items=@($pins[0..10])}
-        @{name='B';ungrouped=$false;items=@($pins[24])}
-        @{name='C';ungrouped=$false;items=@($pins[26],$pins[25])}
-        @{name='D';ungrouped=$false;items=@($pins[11..23])}
-    )
-    $fixture|ConvertTo-Json -Depth 8|Set-Content $layoutFile -Encoding utf8NoBOM
-    Start-TestApp
-    Open-Menu
-    Assert-Menu ((Get-PanelBox).Equals([Drawing.Rectangle]::new(12,30,721,990))) 'Unexpected panel'
-    Start-Anchor
-    Invoke-MenuDrag 132 352 72 260 32 15 650 {Test-Anchor} 1500
+function Test-NoMerge {
+    Reset-Fixture
+    # 覆盖原来的合并中心，分别长按和快速松手。脚本退出时还会比较系统固定项导出。
+    Invoke-MenuDrag 130 168 72 168 32 15 650 -settle 1500
     $model=Read-MenuLayout
-    Assert-Menu ($model.folderOrder.Count -eq 1 -and $model.groups[1].items[0] -eq $model.folderOrder[0] -and $model.groups[2].items[0] -eq $pins[26]) 'Incorrect folder target'
-    Invoke-MenuDrag 72 352 72 260 14 6 90 {Test-Anchor} 1500
+    Assert-Menu (!$model.folderOrder.Count -and $model.groups[0].items.Count -eq 11 -and
+        $model.groups[0].items[0] -eq $items[1] -and $model.groups[0].items[1] -eq $items[0]) 'Center drop did not reorder'
+    Invoke-MenuDrag 72 348 72 258 14 6 90 -settle 1500
     $model=Read-MenuLayout
-    Assert-Menu ($model.groups[2].items.Count -eq 0 -and $model.folderOrder.Count -eq 1) 'Folder rejected pin'
-    Invoke-MenuClick 72 260
-    Wait-UI 550
-    foreach($i in 2,1,0){
-        Confirm-MenuActive
-        $r=Get-PanelBox
-        Assert-Menu ($r.Width -eq 721 -and $r.Height -eq 990) 'Panel changed'
-        Invoke-MenuDrag (229+96*$i) 456 667 746 32 15 650 {Test-Anchor} 1580
-        $model=Read-MenuLayout
-        Assert-Menu ($model.groups[-1].ungrouped -and $model.groups[-1].items.Count -eq (3-$i)) 'Folder extraction failed'
-    }
-    Close-Menu
-    Assert-Menu (!$model.folderOrder.Count) 'Folder should be empty'
-    Complete-Anchor 'folder'
+    Assert-Menu (!$model.folderOrder.Count -and $model.groups[1].items.Count -eq 4 -and
+        $model.groups[1].items[0] -eq $items[14] -and $model.groups[1].items[1] -eq $items[11]) 'Cross-group center drop failed'
 }
 Copy-Item -LiteralPath $layoutFile -Destination "$backup\layout.json"
 Export-StartLayout -Path "$backup\before.json"
 try {
-    if($Scenario -eq 'Folders'){Test-Folders}
+    if($Scenario -eq 'NoMerge'){Test-NoMerge}
     if($Scenario -in 'Stress','All'){Test-Stress}
     if($Scenario -in 'Edges','All'){Test-Edges}
     if($Scenario -in 'FirstGroup','All'){Test-FirstGroup}

@@ -10,9 +10,6 @@ class FolderPreviews {
     std::vector<FolderPreview> previews;
 
   public:
-    const auto& views() const {
-        return previews;
-    }
     void attach(const Layout& state, const Grid& host, const FE& items) {
         auto grid = makePreview(state);
         previews.push_back({host, items, grid});

@@ -212,13 +212,13 @@ void Session::styleTile(const FE& item) {
         square(logos);
         cells.put(logos, FE::HorizontalAlignmentProperty(), box_value(HorizontalAlignment::Center));
         if (auto items = find(logos, L"LogosItemsControl")) {
-            // Keep the native folder drop surface arranged and hit-testable.
+            // 保留已有文件夹的点击区域，用自绘预览替换系统底板。
             cells.put(logos, Panel::BackgroundProperty(), clearBrush());
             if (auto plate = find(logos, L"FolderPlate")) {
                 cells.put(plate, UIElement::OpacityProperty(), box_value(0.));
                 cells.put(plate, UIElement::IsHitTestVisibleProperty(), box_value(true));
             }
-            // Realize the third row without letting miniatures catch the drag.
+            // 显示第三行缩略图，点击仍由文件夹接收。
             cells.put(items, UIElement::OpacityProperty(), box_value(0.));
             cells.put(items, UIElement::IsHitTestVisibleProperty(), box_value(false));
             cells.w(items, 60);
