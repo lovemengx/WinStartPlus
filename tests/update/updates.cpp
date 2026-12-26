@@ -146,6 +146,22 @@ void testUpdates() {
     std::ofstream(backup) << "restored";
     assert(restore(file, backup));
     assert(!fs::exists(backup) && fs::file_size(file) == 8);
+    // 模拟管理员安装进程仍映射旧映像，确认提交后文件名立即消失，映像仍可读。
+    auto mapped = dir / L"WinStartPlus.exe.previous-123";
+    assert(fs::copy_file(executable(), mapped));
+    auto old = CreateFileW(mapped.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, 0, nullptr);
+    assert(old != INVALID_HANDLE_VALUE);
+    auto image = CreateFileMappingW(old, nullptr, PAGE_READONLY | SEC_IMAGE, 0, 0, nullptr);
+    CloseHandle(old);
+    assert(image);
+    auto view = MapViewOfFile(image, FILE_MAP_READ, 0, 0, 0);
+    assert(view);
+    assert(removeCommittedBackup(mapped) && !fs::exists(mapped));
+    assert(static_cast<IMAGE_DOS_HEADER*>(view)->e_magic == IMAGE_DOS_SIGNATURE);
+    UnmapViewOfFile(view);
+    CloseHandle(image);
+    assert(removeCommittedBackup(mapped) && fs::file_size(file) == 8);
     fs::remove(file);
     assert(fs::remove(dir));
 }

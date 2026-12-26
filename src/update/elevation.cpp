@@ -152,17 +152,7 @@ int installWorker(const wchar_t* args) try {
         return restore(target, backup) ? 0 : 1;
     // 父进程负责按原权限启动新版。提交成功后清除仍映射旧映像的备份。
     WaitForSingleObject(parent.process.get(), 30000);
-    if (!DeleteFileW(backup.c_str())) {
-        auto file =
-            CreateFileW(backup.c_str(), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                        nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-        if (file != INVALID_HANDLE_VALUE) {
-            Handle handle(file, CloseHandle);
-            FILE_DISPOSITION_INFO_EX disposition{FILE_DISPOSITION_FLAG_DELETE |
-                                                 FILE_DISPOSITION_FLAG_POSIX_SEMANTICS};
-            if (SetFileInformationByHandle(file, FileDispositionInfoEx, &disposition, sizeof(disposition)))
-                return 0;
-        }
+    if (!removeCommittedBackup(backup)) {
         // 某些文件系统无法立即删除运行中的映像。使用唯一文件名，避免重启时误删复用 PID 的备份。
         auto pending = target.wstring() + L".previous-" + id;
         if (MoveFileW(backup.c_str(), pending.c_str()) &&

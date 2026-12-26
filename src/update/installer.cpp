@@ -103,6 +103,37 @@ bool replace(const fs::path& target, const fs::path& backup, const Release& r, s
     return false;
 }
 
+bool removeCommittedBackup(const fs::path& backup) {
+    auto removed = [&] {
+        return GetFileAttributesW(backup.c_str()) == INVALID_FILE_ATTRIBUTES &&
+               GetLastError() == ERROR_FILE_NOT_FOUND;
+    };
+    DeleteFileW(backup.c_str());
+    if (removed())
+        return true;
+    // 安装进程自身仍映射着旧 EXE。提交后用关闭即删除的空文件替换目录项，
+    // 旧映像由系统在最后一个进程退出时释放。失败时保持原备份供后续清理。
+    auto path = fs::absolute(backup).wstring();
+    const auto bytes = path.size() * sizeof(wchar_t);
+    std::vector<BYTE> buffer(sizeof(FILE_RENAME_INFO) + bytes);
+    auto info = reinterpret_cast<FILE_RENAME_INFO*>(buffer.data());
+    info->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+    info->FileNameLength = DWORD(bytes);
+    memcpy(info->FileName, path.data(), bytes);
+    auto temp = path + L".cleanup";
+    HANDLE raw = CreateFileW(temp.c_str(), DELETE, FILE_SHARE_DELETE, nullptr, CREATE_NEW,
+                             FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (raw == INVALID_HANDLE_VALUE)
+        return false;
+    Handle file(raw, CloseHandle);
+    if (!SetFileInformationByHandle(raw, FileRenameInfoEx, info, DWORD(buffer.size())))
+        return removed();
+    file.reset();
+    for (int i = 0; i < 20 && !removed(); ++i)
+        Sleep(25);
+    return removed();
+}
+
 // 旧进程释放托盘和单实例锁后继续监督新进程，直到新控制窗口准备完毕。
 void restart() {
     auto path = executable();
@@ -113,7 +144,8 @@ void restart() {
             HWND w = FindWindowW(controllerClass, nullptr);
             DWORD owner{};
             if (w && GetWindowThreadProcessId(w, &owner) && owner == pid && GetPropW(w, stateProp)) {
-                finishInstall(true);
+                if (!finishInstall(true))
+                    removeCommittedBackup(previous());
                 return;
             }
         }
