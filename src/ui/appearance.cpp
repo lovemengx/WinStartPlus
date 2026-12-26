@@ -283,21 +283,35 @@ void Session::showOptions(ContextRequestedEventArgs e) {
 void Session::buildOptions() {
     options = Flyout();
     StackPanel body;
-    body.Width(244);
+    body.MinWidth(252);
+    // 两端与滑块对齐，中间留出弹性间隔，英文和放大文字可以撑宽菜单。
+    auto appendRow = [&](const FE& left, const FE& right) {
+        Grid row;
+        ColumnDefinition first, gap, last;
+        first.Width({1, GridUnitType::Auto});
+        gap.MinWidth(20);
+        last.Width({1, GridUnitType::Auto});
+        row.ColumnDefinitions().Append(first);
+        row.ColumnDefinitions().Append(gap);
+        row.ColumnDefinitions().Append(last);
+        left.VerticalAlignment(VerticalAlignment::Center);
+        right.VerticalAlignment(VerticalAlignment::Center);
+        Grid::SetColumn(right, 2);
+        row.Children().Append(left);
+        row.Children().Append(right);
+        body.Children().Append(row);
+    };
     std::vector<Control> sizing;
     for (bool icon : {true, false}) {
         auto name = icon ? tr(L"图标大小", L"Icon size") : tr(L"磁贴大小", L"Tile size");
-        Grid heading;
         TextBlock title, value;
         title.Text(name);
-        value.HorizontalAlignment(HorizontalAlignment::Right);
+        value.Opacity(.72);
         if (icon)
             iconReadout = value;
         else
             tileReadout = value;
-        heading.Children().Append(title);
-        heading.Children().Append(value);
-        body.Children().Append(heading);
+        appendRow(title, value);
         Slider bar;
         bar.Minimum(icon ? Layout::minIcon : Layout::minTile);
         bar.Maximum(icon ? Layout::maxIcon : Layout::maxTile);
@@ -305,7 +319,7 @@ void Session::buildOptions() {
         bar.SmallChange(1);
         bar.LargeChange(8);
         bar.Value(icon ? state.scale : state.tileSize);
-        bar.Margin({0, 0, 0, 6});
+        bar.Margin({0, 0, 0, 8});
         AutomationProperties::SetName(bar, name);
         AutomationProperties::SetAutomationId(bar,
                                               icon ? L"WinStartPlus.IconSize" : L"WinStartPlus.TileSize");
@@ -320,7 +334,13 @@ void Session::buildOptions() {
         body.Children().Append(bar);
     }
     sizeReadouts();
+    auto separator = Markup::XamlReader::Load(
+                         LR"(<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    Height="1" Margin="0,0,0,8" Background="{ThemeResource SystemControlForegroundBaseLowBrush}"/>)")
+                         .as<Border>();
+    body.Children().Append(separator);
     CheckBox labels;
+    labels.MinWidth(0);
     labels.Content(box_value(hstring(tr(L"显示图标文字", L"Show icon labels"))));
     AutomationProperties::SetAutomationId(labels, L"WinStartPlus.Labels");
     labels.IsChecked(state.showLabels);
@@ -331,8 +351,8 @@ void Session::buildOptions() {
     }));
     labels.IsEnabled(!state.locked);
     sizing.push_back(labels);
-    body.Children().Append(labels);
     CheckBox lock;
+    lock.MinWidth(0);
     lock.Content(box_value(hstring(tr(L"锁定布局", L"Lock layout"))));
     AutomationProperties::SetAutomationId(lock, L"WinStartPlus.Lock");
     lock.IsChecked(state.locked);
@@ -347,17 +367,7 @@ void Session::buildOptions() {
             edge.IsHitTestVisible(!s.state.locked);
         s.saveState();
     }));
-    body.Children().Append(lock);
-    Button settings;
-    settings.HorizontalAlignment(HorizontalAlignment::Stretch);
-    settings.Margin({0, 6, 0, 0});
-    settings.Content(box_value(hstring(tr(L"“开始”菜单设置", L"Start settings"))));
-    settings.Click(handler([](Session& s, auto, auto) {
-        s.options.Hide();
-        Windows::System::Launcher::LaunchUriAsync(
-            Windows::Foundation::Uri(L"ms-settings:personalization-start"));
-    }));
-    body.Children().Append(settings);
+    appendRow(labels, lock);
     options.Content(body);
     options.Closed(handler([](Session& s, auto, auto) { s.commitSizes(); }));
 }
