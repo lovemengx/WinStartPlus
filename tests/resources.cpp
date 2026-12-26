@@ -1,6 +1,6 @@
 #include "../src/platform/open-apps.h"
 #include "../src/update/sources.h"
-#include "../src/update/installer.h"
+#include "../src/update/transaction.h"
 // 使用实际的对话框布局和绘制资源，不显示窗口。
 #include "../src/update/dialog.cpp"
 #include <psapi.h>
@@ -103,7 +103,106 @@ void dialogs() {
     assert(closed == 40);
 }
 
-int main() {
+static std::string contents(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+static HANDLE runCopy(const fs::path& path, const wchar_t* mode) {
+    std::wstring command = L"\"" + path.wstring() + L"\" " + mode;
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION process{};
+    assert(CreateProcessW(path.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                          nullptr, &startup, &process));
+    CloseHandle(process.hThread);
+    return process.hProcess;
+}
+
+// 资源测试程序带有真实版本资源，在独立目录运行副本，不启动托盘或连接开始菜单。
+static void testReplacement(const fs::path& file) {
+    const auto before = contents(file);
+    const auto after = before + "test update";
+    const Release release{L"", L"", L"v" WSP_WIDE(WSP_VERSION_TEXT), sha256(after), after.size()};
+    Transaction update;
+    auto checkFolder = [&] {
+        size_t pending = 0;
+        for (auto& item : fs::directory_iterator(file.parent_path())) {
+            if (item.path() == file)
+                continue;
+            assert(update.retiredImage() && isStageName(item.path().filename()) &&
+                   item.file_size() == before.size());
+            ++pending;
+        }
+        assert(pending == (update.retiredImage() ? 1u : 0u));
+    };
+    auto old = runCopy(file, L"--old");
+    ScopeExit close([&] { CloseHandle(old); });
+    assert(update.apply(file, release, after));
+    assert(update.backupPath().parent_path() != file.parent_path());
+    assert(fs::exists(update.backupPath()) && !DeleteFileW(update.backupPath().c_str()));
+    assert(contents(file) == after);
+    checkFolder();
+    assert(update.rollback());
+    assert(contents(file) == before && !fs::exists(update.backupPath()));
+    checkFolder();
+    assert(update.apply(file, release, after));
+    // 模拟中断时留下的暂存文件。仅删除过期的记录，保留活动文件及回滚副本。
+    const auto base = file.parent_path() / "WinStartPlus-Update-{1F32B2D3-6B3C-48AD-9332-932EE783CF75}";
+    auto stale = fs::path(base).replace_extension(".tmp");
+    auto recent = file.parent_path() / "WinStartPlus-Update-{2F32B2D3-6B3C-48AD-9332-932EE783CF75}.tmp";
+    auto saved = fs::path(base).replace_extension(".bak");
+    auto done = fs::path(base).replace_extension(".done");
+    for (const auto& item : {stale, recent, saved, done})
+        std::ofstream(item) << "sample";
+    fs::last_write_time(stale, fs::file_time_type::clock::now() - std::chrono::hours(48));
+    auto child = runCopy(file, L"--new");
+    DWORD result{};
+    assert(WaitForSingleObject(child, 5000) == WAIT_OBJECT_0 && GetExitCodeProcess(child, &result) &&
+           result == 0);
+    CloseHandle(child);
+    assert(!fs::exists(stale) && !fs::exists(done));
+    assert(fs::remove(recent) && fs::remove(saved));
+    update.commit();
+    assert(WaitForSingleObject(old, 0) == WAIT_TIMEOUT);
+    assert(!fs::exists(update.backupPath()) && contents(file) == after);
+    checkFolder();
+    assert(WaitForSingleObject(old, 10000) == WAIT_OBJECT_0);
+    if (auto handle = update.takeRetiredImage()) {
+        FILE_DISPOSITION_INFO remove{TRUE};
+        assert(SetFileInformationByHandle(handle, FileDispositionInfo, &remove, sizeof(remove)));
+        CloseHandle(handle);
+    }
+    checkFolder();
+    auto wrong = release;
+    wrong.tag = L"v1.2.3";
+    assert(!update.apply(file, wrong, after) && !fs::exists(update.backupPath()));
+    checkFolder();
+    assert(SetFileAttributesW(file.c_str(), FILE_ATTRIBUTE_READONLY));
+    assert(!update.apply(file, release, after) && !fs::exists(update.backupPath()));
+    assert(SetFileAttributesW(file.c_str(), FILE_ATTRIBUTE_NORMAL));
+    assert(contents(file) == after);
+    checkFolder();
+    // 第三方修改后不覆盖该文件，保留备份直到可以安全地恢复。
+    assert(update.apply(file, release, after));
+    std::ofstream(file, std::ios::binary) << "modified";
+    assert(!update.rollback() && fs::exists(update.backupPath()));
+    assert(contents(file) == "modified");
+    std::ofstream(file, std::ios::binary) << after;
+    assert(update.rollback() && !fs::exists(update.backupPath()));
+    checkFolder();
+    puts("Live replacement, rollback, commit, backup protection and conflict checks passed");
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--old") {
+        Sleep(4000);
+        return 0;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--new") {
+        auto dir = executable().parent_path();
+        cleanUpdateFiles(dir, dir);
+        return 0;
+    }
     winrt::init_apartment(winrt::apartment_type::single_threaded);
     ScopeExit apartment([] { winrt::uninit_apartment(); });
     testAboutButtons();
@@ -113,21 +212,22 @@ int main() {
         std::error_code ec;
         fs::remove(dir, ec);
     });
-    auto path = dir / "WinStartPlus.exe.previous-12345";
+    auto path = dir / "WinStartPlus.exe";
+    assert(fs::copy_file(executable(), path));
+    const Release bad{L"", L"", L"v1.0.0", sha256("abc"), 3};
+    ScopeExit remove([&] { DeleteFileW(path.c_str()); });
+    testReplacement(path);
+    std::ofstream(path, std::ios::binary) << "old";
     Sample baseline;
     for (int round = 0; round <= 5; ++round) {
         dialogs();
         for (int i = 0; i < 100; ++i) {
             OpenApps apps;
             assert(EnumWindows(OpenApps::collect, reinterpret_cast<LPARAM>(&apps)));
-            std::ofstream(path) << "backup";
-            // 独占备份，强制走创建 .cleanup 句柄后重命名失败的路径。
-            auto locked = CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-            assert(locked != INVALID_HANDLE_VALUE);
-            assert(!removeCommittedBackup(path));
-            assert(!fs::exists(path.wstring() + L".cleanup"));
-            assert(CloseHandle(locked));
-            assert(removeCommittedBackup(path) && !fs::exists(path));
+            // 无效映像在备份后被拒绝，失败路径必须释放两个文件和句柄。
+            Transaction update;
+            assert(!update.apply(path, bad, "abc"));
+            assert(!update.backupPath().empty() && !fs::exists(update.backupPath()));
             assert(sha256("abc").size() == 71);
         }
         for (int i = 0; i < 40; ++i) {

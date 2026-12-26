@@ -5,10 +5,7 @@ namespace plusmenu::update {
 namespace fs = std::filesystem;
 fs::path executable();
 bool validImage(const fs::path& path, Version version);
-bool replace(const fs::path& target, const fs::path& backup, const Release& r, std::string_view bytes);
-bool restore(const fs::path& target, const fs::path& backup);
-bool removeCommittedBackup(const fs::path& backup);
+bool install(const Release& release, std::string_view bytes);
 void restart();
 void cleanupPrevious(const wchar_t* args);
-fs::path previous();
 } // namespace plusmenu::update

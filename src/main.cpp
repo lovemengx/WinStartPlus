@@ -413,8 +413,9 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
                 restored
                     ? tr(L"无法释放旧版组件，已恢复旧版。请重新登录后再试。",
                          L"Could not release the old component. Previous version restored. Sign in again.")
-                    : tr(L"无法释放旧版组件，回滚失败。请检查程序目录中的备份。",
-                         L"Cleanup and rollback failed. Check the backup in the app folder."),
+                    : tr(L"无法释放旧版组件，回滚失败。请检查临时目录中的 WinStartPlus-Update-*.bak。",
+                         L"Cleanup and rollback failed. Check WinStartPlus-Update-*.bak in the temporary "
+                         L"folder."),
                 L"WinStartPlus", MB_ICONERROR);
         } else if (!restart && pending)
             MessageBoxW(nullptr,

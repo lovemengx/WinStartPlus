@@ -81,7 +81,9 @@
 2. 检查结束后，点击右侧“立即更新”，按需完成授权后下载窗口中显示的版本。若检查失败，窗口会提示继续更新将使用上次查到的版本。点击左侧“取消更新”会关闭窗口。只要还有可用版本，底栏就会保留提醒。下载期间可打开开始菜单，在底栏查看目标版本和进度条。空间不足时请先拉宽菜单。
 3. 程序核验下载文件的 SHA-256、产品、架构和版本，在原位置替换并重启。升级成功只显示托盘通知。若无法确认旧组件已释放或新版启动失败，程序会尝试恢复旧版。
 
-**安装目录权限**　程序在点击“立即更新”后检测写入权限。需要管理员权限时，Windows 会为本次升级请求一次 UAC 授权。取消授权会保留旧版和更新提醒。新版仍按原有权限启动，登录时启动和后台检查更新都不会请求授权。从 v0.5.22 及更高版本发起升级时，确认新版启动成功后会立即尝试清理本次生成的旧版备份。此机制不会批量删除历史备份。若受保护目录中的备份无法立即删除，安装进程会尝试安排在下次系统重启时清理。
+**安装目录权限**　程序在点击“立即更新”后检测写入权限。需要管理员权限时，Windows 会为本次升级请求一次 UAC 授权。取消授权会保留旧版和更新提醒。新版仍按原有权限启动，登录时启动和后台检查更新都不会请求授权。从 v0.5.22 到 v0.5.24 的版本发起升级时，确认新版启动成功后会立即尝试清理本次生成的旧版备份。此机制不会批量删除历史备份。若受保护目录中的备份无法立即删除，安装进程会尝试安排在下次系统重启时清理。
+
+**当前源码的升级流程（尚未发布）**　发起升级的程序将旧版复制到临时目录，普通升级使用 `%TEMP%`，管理员升级使用 `%SystemRoot%\Temp`。确认新版已就绪后删除备份。若新版启动失败，程序从备份恢复旧版。若恢复失败，保留 `WinStartPlus-Update-{GUID}.bak` 供手动恢复。安装目录只短暂存放待切换文件。在 NTFS 上，运行中的旧程序还可能需要一个临时硬链接。新版或恢复的旧版会在原进程退出后清理该链接，无需再次授权。
 
 **旧版如何升级**　v0.5.10 及更早版本需要手动升级。v0.5.18 及更早版本无法写入安装目录时也需手动替换一次。如果旧版无法连接 GitHub，可从能访问的发布页手动下载最新版，之后即可使用多来源更新。
 
@@ -111,7 +113,7 @@ Windows 负责维护固定项和文件夹成员。WinStartPlus 在原生固定�
 | 调整菜单和分组 | [resize.cpp](src/ui/resize.cpp) 按 [panel.h](src/core/panel.h) 的边界规则调整窗口。[groups.cpp](src/ui/groups.cpp) 处理改名、折叠和整组移动。两者都通过会话保存布局。 |
 | 右键与启动 | [folders.cpp](src/ui/folders.cpp) 根据 [app-menu.h](src/core/app-menu.h) 筛选和排列系统命令，加入定位目标和管理员复选框。[app-launch.cpp](src/ui/app-launch.cpp) 为已勾选的应用请求 Windows 管理员授权，普通单击沿用系统启动流程。 |
 | 运行状态和快捷按钮 | [running.cpp](src/ui/running.cpp) 在后台按窗口的应用标识或可执行文件路径匹配磁贴，更新 [app-launch.cpp](src/ui/app-launch.cpp) 创建的标记。[appearance.cpp](src/ui/appearance.cpp) 根据 [footer.h](src/core/footer.h) 分配的空间显示快捷按钮。 |
-| 检查与安装升级 | [controller.cpp](src/update/controller.cpp) 调用 [network.cpp](src/update/network.cpp) 请求 Releases，由 [sources.cpp](src/update/sources.cpp) 选择来源并核对代理下载的文件。[releases.cpp](src/update/releases.cpp) 筛选版本和整理说明。[appearance.cpp](src/ui/appearance.cpp) 读取托盘窗口上的更新状态并显示进度。点击提醒后，宿主通知托盘进程打开 [dialog.cpp](src/update/dialog.cpp) 中的对话框。确认后由 [elevation.cpp](src/update/elevation.cpp) 检查权限，必要时启用独立的管理员进程下载与替换文件。[installer.cpp](src/update/installer.cpp) 负责校验、替换、重启和失败回滚。 |
+| 检查与安装升级 | [controller.cpp](src/update/controller.cpp) 调用 [network.cpp](src/update/network.cpp) 请求 Releases，由 [sources.cpp](src/update/sources.cpp) 选择来源并核对代理下载的文件。[releases.cpp](src/update/releases.cpp) 筛选版本和整理说明。[appearance.cpp](src/ui/appearance.cpp) 读取托盘窗口上的更新状态并显示进度。点击提醒后，宿主通知托盘进程打开 [dialog.cpp](src/update/dialog.cpp) 中的对话框。确认后由 [elevation.cpp](src/update/elevation.cpp) 检查权限，必要时启用独立的管理员进程下载与替换文件。[installer.cpp](src/update/installer.cpp) 负责校验程序和确认新版启动。[transaction.cpp](src/update/transaction.cpp) 负责临时备份、文件替换、失败回滚和清理。 |
 
 ## 构建与验证
 

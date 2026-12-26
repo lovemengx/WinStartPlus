@@ -170,7 +170,7 @@ void timer(HWND w, WPARAM id) {
         progress.reset();
         try {
             auto bytes = downloading.get();
-            if (!replace(executable(), previous(), offers.begin()->second, bytes)) {
+            if (!install(offers.begin()->second, bytes)) {
                 failure(w, tr(L"无法验证或替换程序，请检查目录写入权限后重试。",
                               L"Could not verify or replace the application. Check folder permissions."));
                 return;

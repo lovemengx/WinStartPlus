@@ -1,4 +1,4 @@
-#include "../../src/update/installer.h"
+#include "../../src/update/transaction.h"
 #include "../../src/identity.h"
 #include "../../src/update/elevation.h"
 #include "../../src/update/sources.h"
@@ -166,30 +166,13 @@ void testUpdates() {
     }
     auto dir = fs::path(L"build") / (L"update-test-" + std::to_wstring(GetCurrentProcessId()));
     assert(fs::create_directory(dir));
-    auto file = dir / L"WinStartPlus.exe", backup = dir / L"prior";
+    auto file = dir / L"WinStartPlus.exe";
     std::ofstream(file) << "old";
-    assert(!replace(file, backup, r, "bad"));
-    assert(!replace(file, backup, r, "abc"));
-    assert(!fs::exists(backup) && fs::file_size(file) == 3);
-    std::ofstream(backup) << "restored";
-    assert(restore(file, backup));
-    assert(!fs::exists(backup) && fs::file_size(file) == 8);
-    // 模拟管理员安装进程仍映射旧映像，确认提交后文件名立即消失，映像仍可读。
-    auto mapped = dir / L"WinStartPlus.exe.previous-123";
-    assert(fs::copy_file(executable(), mapped));
-    auto old = CreateFileW(mapped.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
-                           OPEN_EXISTING, 0, nullptr);
-    assert(old != INVALID_HANDLE_VALUE);
-    auto image = CreateFileMappingW(old, nullptr, PAGE_READONLY | SEC_IMAGE, 0, 0, nullptr);
-    CloseHandle(old);
-    assert(image);
-    auto view = MapViewOfFile(image, FILE_MAP_READ, 0, 0, 0);
-    assert(view);
-    assert(removeCommittedBackup(mapped) && !fs::exists(mapped));
-    assert(static_cast<IMAGE_DOS_HEADER*>(view)->e_magic == IMAGE_DOS_SIGNATURE);
-    UnmapViewOfFile(view);
-    CloseHandle(image);
-    assert(removeCommittedBackup(mapped) && fs::file_size(file) == 8);
+    Transaction update;
+    assert(!update.apply(file, r, "bad"));
+    assert(update.backupPath().empty());
+    assert(!update.apply(file, r, "abc"));
+    assert(!update.backupPath().empty() && !fs::exists(update.backupPath()) && fs::file_size(file) == 3);
     fs::remove(file);
     assert(fs::remove(dir));
 }

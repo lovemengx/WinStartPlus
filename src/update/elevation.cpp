@@ -1,5 +1,7 @@
 #include "elevation.h"
 #include "installer.h"
+#include "transaction.h"
+#include "../platform/cleanup.h"
 #include "../identity.h"
 #include <shellapi.h>
 #include <objbase.h>
@@ -12,6 +14,7 @@ using Handle = std::unique_ptr<void, decltype(&CloseHandle)>;
 // 只传递进度与事务状态。安装目录和下载地址均由子进程自行确定。
 struct Status {
     volatile LONG progress, ready, decision;
+    HANDLE retired;
 };
 struct Channel {
     Handle mapping{nullptr, CloseHandle};
@@ -34,7 +37,7 @@ std::wstring channelName(const std::wstring& id) {
 }
 
 bool needsPermission() {
-    auto stage = previous().wstring() + L".tmp";
+    auto stage = executable().wstring() + L".probe-" + std::to_wstring(GetCurrentProcessId());
     HANDLE file = CreateFileW(stage.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_NEW,
                               FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
     if (file == INVALID_HANDLE_VALUE)
@@ -97,6 +100,12 @@ Install pollInstall(int& progress) {
     return worker->status->ready ? Install::Ready : Install::Pending;
 }
 
+HANDLE takeRetiredImage() {
+    if (!worker)
+        return transaction().takeRetiredImage();
+    return std::exchange(worker->status->retired, nullptr);
+}
+
 bool finishInstall(bool commit) {
     if (!worker)
         return false;
@@ -110,7 +119,7 @@ bool finishInstall(bool commit) {
 }
 
 bool rollback() {
-    return worker ? finishInstall(false) : restore(executable(), previous());
+    return worker ? finishInstall(false) : transaction().rollback();
 }
 
 int installWorker(const wchar_t* args) try {
@@ -129,7 +138,8 @@ int installWorker(const wchar_t* args) try {
         *version <= parseVersion(WSP_WIDE(WSP_VERSION_TEXT)).value())
         return 1;
     Channel parent;
-    parent.process.reset(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    parent.process.reset(
+        OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_DUP_HANDLE, FALSE, pid));
     wchar_t image[32768]{};
     DWORD count = 32768, session{}, own{};
     auto target = executable();
@@ -141,24 +151,26 @@ int installWorker(const wchar_t* args) try {
         return 1;
     // 不接收外部文件、目标路径或启动命令。只下载官方仓库中用户选定的版本。
     auto bytes = download(release, [&](int value) { InterlockedExchange(&parent.status->progress, value); });
-    fs::path backup = target.wstring() + L".previous-" + std::to_wstring(pid);
-    if (WaitForSingleObject(parent.process.get(), 0) != WAIT_TIMEOUT ||
-        !replace(target, backup, release, bytes))
+    tryCleanup([] { cleanCommitted(); });
+    if (WaitForSingleObject(parent.process.get(), 0) != WAIT_TIMEOUT || !install(release, bytes))
         return 1;
+    // 只向已验证的托盘进程移交这个旧映像的删除权，不开放安装目录。
+    if (auto mapped = transaction().retiredImage()) {
+        HANDLE local{};
+        if (!DuplicateHandle(GetCurrentProcess(), mapped, parent.process.get(), &local,
+                             DELETE | FILE_READ_ATTRIBUTES, FALSE, 0)) {
+            transaction().rollback();
+            return 1;
+        }
+        parent.status->retired = local;
+    }
     InterlockedExchange(&parent.status->ready, 1);
     while (!parent.status->decision && WaitForSingleObject(parent.process.get(), 50) == WAIT_TIMEOUT) {
     }
     if (parent.status->decision != 1)
-        return restore(target, backup) ? 0 : 1;
-    // 父进程负责按原权限启动新版。提交成功后清除仍映射旧映像的备份。
-    WaitForSingleObject(parent.process.get(), 30000);
-    if (!removeCommittedBackup(backup)) {
-        // 某些文件系统无法立即删除运行中的映像。使用唯一文件名，避免重启时误删复用 PID 的备份。
-        auto pending = target.wstring() + L".previous-" + id;
-        if (MoveFileW(backup.c_str(), pending.c_str()) &&
-            !MoveFileExW(pending.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT))
-            MoveFileW(pending.c_str(), backup.c_str());
-    }
+        return transaction().rollback() ? 0 : 1;
+    // 备份是独立的临时副本，不再被父进程或安装进程的映像映射占用。
+    transaction().commit();
     return 0;
 } catch (...) {
     return 1;

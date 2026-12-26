@@ -82,13 +82,7 @@ std::string download(const Release& r, const Progress&) {
     ++downloads;
     return "new";
 }
-fs::path previous() {
-    return {};
-}
-fs::path executable() {
-    return {};
-}
-bool replace(const fs::path&, const fs::path&, const Release& r, std::string_view bytes) {
+bool install(const Release& r, std::string_view bytes) {
     assert(r.tag == L"v0.5.16" && bytes == "new");
     return true;
 }

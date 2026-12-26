@@ -11,6 +11,7 @@ enum class Install {
 };
 Install startInstall(HWND owner, const Release& release);
 Install pollInstall(int& progress);
+HANDLE takeRetiredImage();
 bool finishInstall(bool commit);
 bool rollback();
 int installWorker(const wchar_t* args);
