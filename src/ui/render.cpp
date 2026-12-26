@@ -6,7 +6,7 @@ namespace plusmenu::ui {
 void Session::layout() {
     const bool afterResize = resizingSurface;
     resizingSurface = false;
-    const bool afterDrop = transition.released != 0;
+    const bool afterDrop = transition.released != 0 || reorderPending;
     reorder.stopMotion();
     clearDragSurface();
     ++generation;

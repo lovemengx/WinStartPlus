@@ -113,6 +113,7 @@ class Session : public std::enable_shared_from_this<Session> {
     bool dragging = false;
     Key drag;
     Canvas dragSurface{nullptr};
+    bool reorderPending = false;
     FolderTransition transition;
     ULONGLONG revealAt = 0;
     struct FolderGrid {

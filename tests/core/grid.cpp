@@ -51,7 +51,56 @@ void testAppMenu() {
         assert(!separator && seen == mask);
     }
 }
+// 以默认尺寸铺满四组，每组三行。遍历所有不同的起点和目标，覆盖跨组换行。
+static void testVisibleReorders() {
+    Layout layout;
+    layout.initializeFirstUse(L"display", {0, 0, 1920, 1032});
+    const int columns = layout.columns(layout.screens.at(L"display").width);
+    assert(columns == 11);
+    const int count = columns * 3;
+    for (int g = 0; g < 4; ++g) {
+        layout.add(std::to_wstring(g));
+        for (int i = 0; i < count; ++i)
+            layout.groups[g].items.push_back(std::to_wstring(g * count + i));
+    }
+    const GridPlan plan(layout, columns);
+    for (int from = 0; from < 4 * count; ++from) {
+        const auto& key = layout.groups[from / count].items[from % count];
+        for (int to = 0; to < 4 * count; ++to) {
+            if (from == to)
+                continue;
+            const size_t src = from / count, dst = to / count;
+            const auto slot = layout.tileSlot(plan.starts[dst], to % count, columns);
+            const bool right = from < to;
+            auto drop = plan.hitTest(layout, columns, slot.left + (right ? slot.width - 4 : 4),
+                                     slot.top + slot.height / 2);
+            assert(drop.kind == DropKind::Insert && drop.group == dst &&
+                   drop.gap == size_t(to % count + right));
+            auto preview = plan.preview(layout, key, dst, drop.gap, columns);
+            auto result = layout;
+            result.move(key, dst, drop.gap);
+            const auto& moved = result.groups[dst].items;
+            assert(moved[to % count + (src != dst && right)] == key);
+            if (src == dst) {
+                assert(preview.marker.left == slot.left && preview.marker.top == slot.top);
+                assert(preview.neighbors.size() == size_t(count - 1));
+            } else {
+                assert(preview.neighbors.empty());
+                assert(result.groups[src].items.size() == size_t(count - 1));
+                assert(moved.size() == size_t(count + 1));
+            }
+            const GridPlan updated(result, columns);
+            for (size_t g = 0; g < layout.groupCount(); ++g) {
+                if (g != src && g != dst)
+                    assert(result.groups[g].items == layout.groups[g].items);
+                assert(updated.starts[g] == plan.starts[g] + (src != dst && g > dst ? layout.row() : 0));
+            }
+        }
+    }
+}
+
 void testDropTargets() {
+    testVisibleReorders();
     for (int width = 96; width <= 1024; ++width) {
         for (bool update : {false, true}) {
             FooterLayout footer(width, 96, 60, width < 380, update);

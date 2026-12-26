@@ -156,7 +156,7 @@ void Session::installDrag() {
             return;
         }
         if (e.Items().Size()) {
-            if (s.transition.released || s.revealAt)
+            if (s.transition.released || s.revealAt || s.reorderPending)
                 s.clearDragSurface();
             auto c = s.list.ContainerFromItem(e.Items().GetAt(0)).try_as<FE>();
             if (c)
@@ -174,10 +174,11 @@ void Session::installDrag() {
             if (s.mergeSource == s.drag && GetTickCount64() - s.mergeTime < 150)
                 s.settleFolder();
         }
-        if (!s.transition.released)
+        if (!s.transition.released && !s.reorderPending && !s.revealAt)
             s.timer.Interval(std::chrono::milliseconds(150));
         s.drag.clear();
-        s.toggleZones(false);
+        if (s.zonesEnabled)
+            s.toggleZones(false);
     }));
     clean.push_back([=, grid = list] {
         grid.DragItemsStarting(start);

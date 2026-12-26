@@ -27,7 +27,8 @@ void Session::settleFolder() {
 }
 
 void Session::clearDragSurface() {
-    if (transition.released || transition.fromFolder || revealAt) {
+    if (transition.released || transition.fromFolder || revealAt || reorderPending) {
+        reorderPending = false;
         revealAt = 0;
         transition = {};
         timer.Interval(std::chrono::milliseconds(150));
@@ -140,7 +141,15 @@ void Session::beginDragSurface(bool snapshot) {
 void Session::toggleZones(bool on) {
     if (!on) {
         reorder.stopMotion();
-        if (!transition.released)
+        // 松手时原生网格可能仍在撤销文件夹悬停和插入动画。保留预览，
+        // 由 layout 在同一帧换成新顺序的快照，避免露出未对齐的原生磁贴。
+        if (zonesEnabled && dragSurface && !transition.released && !resizingSurface) {
+            reorderPending = true;
+            dirty = true;
+            dragVisibility.put(list, UIElement::OpacityProperty(), box_value(0.));
+            highlightTarget({});
+            timer.Interval(std::chrono::milliseconds(16));
+        } else if (!transition.released && !reorderPending)
             clearDragSurface();
         indicate(-1, 0);
     } else

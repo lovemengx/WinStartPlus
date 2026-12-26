@@ -1,4 +1,4 @@
-param([ValidateSet('Resize','Groups','Appearance','Edges','FirstGroup','Folders','Stress','All')][string]$Scenario='All',
+param([ValidateSet('Resize','Groups','Reorder','Appearance','Edges','FirstGroup','Folders','Stress','All')][string]$Scenario='All',
       [ValidateRange(1,20)][int]$Repeats=2,[switch]$AllowPinChanges)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\menu-input.ps1"
@@ -187,6 +187,20 @@ function Test-FirstGroup {
         Wait-UI
         $g=(Read-MenuLayout).groups
         Assert-Menu ($g.Count -eq 1 -and $g[0].ungrouped -and $g[0].items.Count -eq $items.Count) 'Last group deletion'
+    }
+}
+
+function Test-Reorder {
+    Reset-Fixture
+    for($n=1;$n -le $Repeats;$n++){
+        # 第一组第二块拖到第一块左侧。连续观察第三组，覆盖松手及原生动画结束。
+        Start-Anchor 72 352
+        $expected=@((Read-MenuLayout).groups.items)
+        $expected[0],$expected[1]=$expected[1],$expected[0]
+        Invoke-MenuDrag 130 168 50 168 16 8 180 {Test-Anchor} 0
+        for($i=0;$i -lt 40;$i++){Test-Anchor;Wait-UI 12}
+        Complete-Anchor "reorder$n"
+        Assert-Menu (((Read-MenuLayout).groups.items -join '|') -ceq ($expected -join '|')) 'Unexpected reorder'
     }
 }
 
@@ -393,6 +407,7 @@ try {
     if($Scenario -in 'Edges','All'){Test-Edges}
     if($Scenario -in 'FirstGroup','All'){Test-FirstGroup}
     if($Scenario -in 'Resize','All'){Test-Resize}
+    if($Scenario -in 'Reorder','All'){Test-Reorder}
     if($Scenario -in 'Groups','All'){Test-Groups}
     if($Scenario -in 'Appearance','All'){Test-Appearance}
 } catch {
