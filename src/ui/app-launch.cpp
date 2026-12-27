@@ -69,21 +69,21 @@ void Session::watchAppClicks(const GridView& grid, const FE& cell) {
         host = find(cell, L"Root").try_as<Grid>();
     if (host) {
         auto& changes = inFolder ? folder : cells;
-        Border mark;
+        RunningMark windowMark;
+        auto& mark = windowMark.shape;
         span(mark);
         mark.IsHitTestVisible(false);
         mark.HorizontalAlignment(HorizontalAlignment::Center);
         mark.VerticalAlignment(VerticalAlignment::Bottom);
-        mark.Width(std::clamp(state.tile() / 4, 8, 16));
-        mark.Height(2);
-        mark.CornerRadius({1, 1, 1, 1});
-        mark.Background(SolidColorBrush(main.ActualTheme() == ElementTheme::Dark
-                                            ? Windows::UI::Colors::White()
-                                            : Windows::UI::Colors::Black()));
+        mark.Stretch(Stretch::None);
+        mark.Fill(SolidColorBrush(main.ActualTheme() == ElementTheme::Dark
+                                      ? Windows::UI::Colors::White()
+                                      : Windows::UI::Colors::Black()));
         mark.Opacity(.52);
-        mark.Visibility(running.contains(key) ? Visibility::Visible : Visibility::Collapsed);
+        mark.Visibility(Visibility::Collapsed);
+        updateMark(key, windowMark);
         changes.append(host, mark);
-        (inFolder ? folderMarks : marks).insert_or_assign(key, mark);
+        (inFolder ? folderMarks : marks).insert_or_assign(key, std::move(windowMark));
         if (state.runAsAdmin.contains(key)) {
             auto badge = adminBadge();
             span(badge);

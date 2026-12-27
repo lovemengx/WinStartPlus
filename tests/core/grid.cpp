@@ -2,10 +2,30 @@
 #include "../../src/core/footer.h"
 #include "../../src/core/app-menu.h"
 #include "../../src/core/pin-sync.h"
+#include "../../src/core/window-dots.h"
 #include <cassert>
 
 using namespace plusmenu;
+static void testWindowDots() {
+    Layout layout;
+    for (int tile = Layout::minTile; tile <= Layout::maxTile; ++tile) {
+        layout.tileSize = tile;
+        assert(WindowDots(0, tile).width() == 0);
+        for (int count = 1; count <= 8; ++count) {
+            WindowDots dots(count, tile);
+            assert(dots.count == std::min(count, 3));
+            assert(dots.pitch > dots.diameter && dots.diameter >= 2);
+            assert(dots.width() == (tile < 36 ? 14 : 19));
+            assert(dots.lineWidth() == (count == 1 ? dots.width() : count == 2 ? (tile < 36 ? 8 : 11) : 0));
+            assert(dots.circles() == (count == 1 ? 0 : count == 2 ? 1 : 3));
+            assert(dots.pitch - dots.diameter == (tile < 36 ? 4 : 5));
+            assert(dots.width() + 2 * (layout.adminBadgeSize() + 1) <= tile);
+        }
+    }
+    assert(WindowDots(0, 56).circles() == 0 && WindowDots(0, 56).lineWidth() == 0);
+}
 void testAppMenu() {
+    testWindowDots();
     using namespace appmenu;
     Selection selected;
     int index = 0;

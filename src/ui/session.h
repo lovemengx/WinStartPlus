@@ -1,8 +1,10 @@
 #pragma once
 #include "../core/pin-sync.h"
+#include "../core/window-dots.h"
 #include "folder-previews.h"
 #include "../platform/open-apps.h"
 #include "reorder-motion.h"
+#include <winrt/Windows.UI.Xaml.Shapes.h>
 namespace plusmenu::ui {
 std::filesystem::path pinTarget(const Key& key);
 fire_and_forget launchAdmin(HWND controller, Key key, bool inFolder);
@@ -67,7 +69,12 @@ class Session : public std::enable_shared_from_this<Session> {
     bool releasePending = false;
     GridView mutedGrid{nullptr};
     Key adminPress;
-    std::map<Key, Border> marks, folderMarks;
+    struct RunningMark {
+        Shapes::Path shape;
+        int count = 0;
+    };
+    std::map<Key, RunningMark> marks, folderMarks;
+    void updateMark(const Key& key, RunningMark& mark);
     std::map<Key, Key> targets;
     std::map<Key, std::vector<AppWindow>> running;
     static fire_and_forget switchRunning(std::weak_ptr<Session> weak, Key key, Key target);

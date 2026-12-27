@@ -2,6 +2,42 @@
 #include "../platform/open-apps.h"
 
 namespace plusmenu::ui {
+void Session::updateMark(const Key& key, RunningMark& mark) {
+    auto it = running.find(key);
+    WindowDots dots(it == running.end() ? 0 : it->second.size(), state.tile());
+    if (dots.count == mark.count)
+        return;
+    if (dots.count) {
+        GeometryGroup group;
+        // 圆角端点和矩形重叠的部分也要填充。
+        group.FillRule(FillRule::Nonzero);
+        auto children = group.Children();
+        auto circle = [&](float x, float radius) {
+            EllipseGeometry dot;
+            dot.Center({x, dots.diameter * .5f});
+            dot.RadiusX(radius);
+            dot.RadiusY(radius);
+            children.Append(dot);
+        };
+        if (int line = dots.lineWidth()) {
+            RectangleGeometry bar;
+            bar.Rect({1, (dots.diameter - 2) * .5f, float(line - 2), 2});
+            children.Append(bar);
+            circle(1, 1);
+            circle(float(line - 1), 1);
+        }
+        const float radius = dots.diameter * .5f;
+        for (int i = 0; i < dots.circles(); ++i)
+            circle(dots.width() - radius - i * dots.pitch, radius);
+        mark.shape.Data(group);
+        mark.shape.Width(dots.width());
+        mark.shape.Height(dots.diameter);
+    }
+    if (!dots.count || !mark.count)
+        mark.shape.Visibility(dots.count ? Visibility::Visible : Visibility::Collapsed);
+    mark.count = dots.count;
+}
+
 void Session::refreshRunning() {
     if (!scanning.expired() || (marks.empty() && folderMarks.empty()) ||
         (phase != 1 && GetTickCount64() < nextScan))
@@ -46,11 +82,8 @@ fire_and_forget Session::scanWindows(std::weak_ptr<Session> weak, std::shared_pt
         s->targets = std::move(*pins);
         s->running = std::move(open);
         for (auto group : {&s->marks, &s->folderMarks})
-            for (auto& [key, mark] : *group) {
-                auto visibility = s->running.contains(key) ? Visibility::Visible : Visibility::Collapsed;
-                if (mark.Visibility() != visibility)
-                    mark.Visibility(visibility);
-            }
+            for (auto& [key, mark] : *group)
+                s->updateMark(key, mark);
     } catch (...) {
         // 宿主退出时 UI 上下文可能已断开。
     }
