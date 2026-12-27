@@ -9,8 +9,11 @@
 #include "update/dialog.h"
 #include "update/installer.h"
 #include "update/elevation.h"
+#include "update/migration.h"
 #include <xamlom.h>
-#include <shellapi.h>
+#include "platform/tile-request.h"
+#include "admin/broker.h"
+#include "admin/session-helper.h"
 #include <shlobj.h>
 #include <tlhelp32.h>
 #include <filesystem>
@@ -35,6 +38,7 @@ UINT taskbarCreated;
 constexpr UINT_PTR startupTimer = 2, shortcutTimer = 3;
 plusmenu::ShortcutQueue shortcuts;
 plusmenu::WindowPicker picker;
+plusmenu::TileRequest tileRequest;
 constexpr UINT startupDurationMs = 1500;
 bool startupPending = false;
 
@@ -201,6 +205,43 @@ bool releaseStartHost() {
     return GetLastError() == ERROR_NO_MORE_FILES || stopped();
 }
 
+bool adminModeActive() {
+    return !preview && plusmenu::admin::queryMode().status == plusmenu::admin::Status::Active;
+}
+
+DWORD runAdminHelper() {
+    wchar_t exe[32768]{};
+    auto length = GetModuleFileNameW(nullptr, exe, ARRAYSIZE(exe));
+    if (!length || length >= ARRAYSIZE(exe)) return ERROR_BAD_PATHNAME;
+    auto args = L"--admin-enable " + std::to_wstring(GetCurrentProcessId());
+    SHELLEXECUTEINFOW info{}; info.cbSize = sizeof(info); info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    info.lpVerb = L"runas"; info.lpFile = exe; info.lpParameters = args.c_str(); info.nShow = SW_SHOWNORMAL;
+    auto started = ShellExecuteExW(&info);
+    auto error = started ? ERROR_SUCCESS : GetLastError();
+    if (started && info.hProcess) {
+        WaitForSingleObject(info.hProcess, INFINITE); DWORD code{}; GetExitCodeProcess(info.hProcess, &code); CloseHandle(info.hProcess);
+        if (code == 2) error = ERROR_CANCELLED;
+        else if (code != 0) error = ERROR_GEN_FAILURE;
+    }
+    return error;
+}
+
+void enableAdminMode() {
+    if (preview || !plusmenu::update::confirm(window, plusmenu::update::Confirmation::EnableAdmin))
+        return;
+    auto error = runAdminHelper();
+    if (adminModeActive()) { report(tr(L"管理员增强模式已开启", L"Administrator enhanced mode is on"), true); return; }
+    if (error != ERROR_CANCELLED)
+        MessageBoxW(window, tr(L"未能开启管理员增强模式。登录启动设置未更改，普通功能仍可使用。", L"Could not turn on administrator enhanced mode. Login startup was not changed and normal features remain available."), L"WinStartPlus", MB_ICONERROR);
+}
+
+void disableAdminMode() {
+    if (plusmenu::admin::disableApproved()) {
+        report(tr(L"管理员增强模式已关闭", L"Administrator enhanced mode is off"), true);
+        return;
+    }
+    MessageBoxW(window, tr(L"无法关闭管理员增强模式。请稍后重试；状态尚未改变。", L"Could not turn off administrator enhanced mode. Try again later; the state was not changed."), L"WinStartPlus", MB_ICONERROR);
+}
 void menu() {
     if (!IsWindowEnabled(window))
         return;
@@ -208,7 +249,8 @@ void menu() {
         AutoStart = 1,
         CheckUpdates,
         About,
-        ExitAndClean
+        ExitAndClean,
+        AdminMode
     };
     std::unique_ptr<std::remove_pointer_t<HMENU>, decltype(&DestroyMenu)> menu(CreatePopupMenu(),
                                                                                DestroyMenu);
@@ -216,7 +258,10 @@ void menu() {
     if (!m)
         return;
     const bool enabled = plusmenu::startup::enabled();
+    const bool admin = adminModeActive();
     AppendMenuW(m, MF_STRING | (enabled ? MF_CHECKED : 0), AutoStart, tr(L"登录时启动", L"Start at login"));
+    AppendMenuW(m, MF_STRING | (admin ? MF_CHECKED : 0) | (preview ? MF_GRAYED : 0), AdminMode,
+                tr(L"管理员增强模式(实验)", L"Administrator enhanced mode (Experimental)"));
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     const bool canCheck = !preview && plusmenu::update::canCheckNow();
     AppendMenuW(m, MF_STRING | (canCheck ? MF_ENABLED : MF_GRAYED), CheckUpdates,
@@ -232,12 +277,19 @@ void menu() {
     if (id == ExitAndClean) {
         if (!plusmenu::update::confirm(window, plusmenu::update::Confirmation::ExitAndClean))
             return;
+        if (admin && !plusmenu::admin::disableApproved()) {
+            MessageBoxW(window, tr(L"无法撤销管理员增强模式，已取消清理。", L"Could not revoke administrator enhanced mode; cleanup was cancelled."), L"WinStartPlus", MB_ICONERROR);
+            return;
+        }
         exitAndClean = true;
         DestroyWindow(window);
     } else if (id == CheckUpdates && canCheck) {
         plusmenu::update::checkNow(window, showNotice);
     } else if (id == About) {
         plusmenu::update::showAbout(window);
+    } else if (id == AdminMode && !preview) {
+        if (admin) disableAdminMode();
+        else enableAdminMode();
     } else if (id == AutoStart) {
         if (enabled && !plusmenu::update::confirm(window, plusmenu::update::Confirmation::DisableStartup))
             return;
@@ -255,7 +307,7 @@ void menu() {
 }
 // 仅当 Windows 拒绝跨屏移动时才请求授权。子进程只处理所选窗口，不接收程序路径或启动命令。
 constexpr UINT requestMove = WM_APP + 31;
-constexpr std::wstring_view moveCommand = L"--move-window ";
+constexpr auto moveCommand = plusmenu::Authorization::moveCommand;
 struct WindowMove {
     plusmenu::AppWindow app;
     HMONITOR monitor;
@@ -277,21 +329,23 @@ void queueMove(plusmenu::AppWindow app, HMONITOR monitor) {
 void authorizeMove(WindowMove move) {
     if (!move.valid())
         return;
-    wchar_t exe[32768]{}, args[128]{};
-    auto length = GetModuleFileNameW(nullptr, exe, ARRAYSIZE(exe));
-    if (!length || length >= ARRAYSIZE(exe))
-        return;
-    swprintf_s(args, L"%s%llu %lu %llu", moveCommand.data(), UINT_PTR(move.app.hwnd), move.app.pid,
-               UINT_PTR(move.monitor));
-    SHELLEXECUTEINFOW info{};
-    info.cbSize = sizeof(info);
-    info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
-    info.lpVerb = L"runas";
-    info.lpFile = exe;
-    info.lpParameters = args;
-    info.nShow = SW_HIDE;
-    if (!ShellExecuteExW(&info)) {
-        if (GetLastError() != ERROR_CANCELLED)
+    AllowSetForegroundWindow(move.app.pid);
+    if (adminModeActive()) {
+        auto result = plusmenu::admin::moveApproved(move.app.hwnd, move.app.pid, move.monitor);
+        if (result == plusmenu::admin::Status::Ok)
+            return;
+        if (result == plusmenu::admin::Status::OutcomeUnknown)
+            return;
+        if (result != plusmenu::admin::Status::Disabled && result != plusmenu::admin::Status::Unavailable &&
+            result != plusmenu::admin::Status::NotAuthorized) {
+            showNotice(tr(L"无法移动该管理员窗口。", L"Could not move this elevated window."));
+            move.app.activate();
+            return;
+        }
+    }
+    auto error = plusmenu::Authorization::moveWindow(move.app.hwnd, move.app.pid, move.monitor);
+    if (error) {
+        if (error != ERROR_CANCELLED)
             showNotice(tr(L"无法授权移动窗口，已在原屏幕切换。",
                           L"Could not authorize the move. Switching on the original display."));
         move.app.activate();
@@ -332,9 +386,10 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         auto data = reinterpret_cast<const COPYDATASTRUCT*>(l);
         auto sender = reinterpret_cast<HWND>(w);
         DWORD pid{};
-        if (!host || !GetWindowThreadProcessId(sender, &pid) || pid != host ||
-            sender != GetForegroundWindow() || !data || !data->lpData ||
-            (data->dwData != pickerLight && data->dwData != pickerDark) || !data->cbData ||
+        if (!host || !GetWindowThreadProcessId(sender, &pid) || pid != host || !data || !data->lpData || !data->cbData)
+            return FALSE;
+        if (sender != GetForegroundWindow() ||
+            (data->dwData != pickerLight && data->dwData != pickerDark) ||
             data->cbData % sizeof(plusmenu::AppWindow))
             return FALSE;
         try {
@@ -348,6 +403,34 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
                         tr(L"切换至正在运行", L"Switch to running window"),
                         MonitorFromWindow(sender, MONITOR_DEFAULTTONEAREST), h, queueMove);
             return reinterpret_cast<LRESULT>(picker.handle());
+        } catch (...) {
+            return FALSE;
+        }
+    }
+    case notifyAdminTile: {
+        try {
+            auto key = tileRequest.receive(host);
+            if (key.empty() || !isStartHost(host))
+                return FALSE;
+            // 及时释放宿主的发送线程，授权或系统 UAC 由托盘独立等待。
+            ReplyMessage(TRUE);
+            DWORD child{};
+            auto result = preview ? plusmenu::admin::Status::Disabled : plusmenu::admin::launchApproved(key, child);
+            if (result == plusmenu::admin::Status::Ok)
+                return TRUE;
+            if (result == plusmenu::admin::Status::OutcomeUnknown) {
+                showNotice(tr(L"启动结果暂无法确认，请先检查应用是否已经运行。", L"The launch result is uncertain. Check whether the app is already running before retrying."));
+                return TRUE;
+            }
+            if (result == plusmenu::admin::Status::Disabled || result == plusmenu::admin::Status::Unavailable ||
+                result == plusmenu::admin::Status::NotAuthorized) {
+                auto error = plusmenu::Authorization::launchTile(key);
+                if (error && error != ERROR_CANCELLED)
+                    showNotice(tr(L"无法以管理员身份运行此应用。", L"Could not run this app as administrator."));
+                return TRUE;
+            }
+            showNotice(tr(L"管理员增强模式未能启动此应用。", L"Administrator enhanced mode could not launch this app."));
+            return TRUE;
         } catch (...) {
             return FALSE;
         }
@@ -418,9 +501,21 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 }
 } // namespace
 int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
+    constexpr std::wstring_view migration = plusmenu::update::migrationCommand;
+    if (std::wstring_view(args).starts_with(migration))
+        return plusmenu::update::migrationWorker(args + migration.size());
+    constexpr std::wstring_view serviceMode=L"--admin-service";
+    if (std::wstring_view(args).starts_with(serviceMode))
+        return plusmenu::admin::serviceMain();
+    constexpr std::wstring_view sessionMode=L"--admin-session ";
+    if (std::wstring_view(args).starts_with(sessionMode))
+        return plusmenu::admin::sessionHelperMain(args+sessionMode.size());
+    constexpr std::wstring_view enableMode=L"--admin-enable ";
+    if (std::wstring_view(args).starts_with(enableMode))
+        return plusmenu::admin::enableHelperMain(args+enableMode.size());
     if (std::wstring_view(args).starts_with(moveCommand))
         return moveWindowOnce(args+moveCommand.size());
-    constexpr std::wstring_view command = L"--install-update ";
+    constexpr auto command = plusmenu::Authorization::installCommand;
     if (std::wstring_view(args).starts_with(command))
         return plusmenu::update::installWorker(args + command.size());
     zh = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE;
@@ -439,6 +534,29 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
         return 0;
     }
     if (prior) {
+        if (!*args && plusmenu::update::canMigrate(prior)) {
+            using plusmenu::update::Migration;
+            if (MessageBoxW(nullptr,
+                            tr(L"检测到旧版和管理员增强服务。是否在原位置升级并保留管理员增强？"
+                               L"\n请确认新版来自可信来源。Windows 将请求一次管理员授权。",
+                               L"Upgrade the running version in place and keep administrator mode?\n"
+                               L"Only continue if you trust this copy. Windows will ask for permission once."),
+                            brand, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
+                return 0;
+            auto result = plusmenu::update::migrate(prior);
+            if (result == Migration::Updated || result == Migration::Cancelled)
+                return 0;
+            auto message = tr(L"升级未完成，请检查程序、服务和系统临时目录中的备份。",
+                              L"Upgrade incomplete. Check the app, service and system temporary backups.");
+            if (result == Migration::Restored)
+                message = tr(L"升级失败，已恢复旧版及管理员增强。",
+                             L"Upgrade failed. Previous version and administrator mode restored.");
+            if (result == Migration::Unchanged)
+                message = tr(L"未能验证或关闭旧版。未替换程序文件。",
+                             L"Could not verify or close the old version. No files replaced.");
+            MessageBoxW(nullptr, message, brand, MB_ICONERROR);
+            return 1;
+        }
         PostMessageW(prior, notifyTray, 1, WM_RBUTTONUP);
         return 0;
     }
@@ -473,7 +591,18 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, LPWSTR args, int) try {
         SetPropW(window, probeProp, HANDLE(1));
     taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     addIcon();
-    const bool updated = std::wstring_view(args).starts_with(L"--updated ");
+    TOKEN_ELEVATION elevation{};
+    DWORD tokenBytes{};
+    if (!preview && (!GetTokenInformation(GetCurrentProcessToken(), TokenElevation, &elevation,
+                                          sizeof(elevation), &tokenBytes) ||
+                     elevation.TokenIsElevated || !tileRequest.listen()))
+        showNotice(tr(L"管理员磁贴启动不可用。", L"Administrator tile launch is unavailable."));
+    const bool migrated = !wcscmp(args, L"--migrated");
+    if (migrated && !adminModeActive()) {
+        DestroyWindow(window);
+        return 1;
+    }
+    const bool updated = migrated || std::wstring_view(args).starts_with(L"--updated ");
     if (!updated && !preview) {
         report(tr(L"程序已启动。", L"WinStartPlus has started."), true);
         startupPending = true;

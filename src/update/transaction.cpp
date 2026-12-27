@@ -160,7 +160,8 @@ Transaction& transaction() {
     return update;
 }
 
-bool Transaction::apply(const fs::path& file, const Release& release, std::string_view bytes) try {
+bool Transaction::apply(const fs::path& file, const Release& release, std::string_view bytes,
+                        std::wstring_view expectedOriginal) try {
     auto version = parseVersion(release.tag);
     if (backup || !version || !release.installable() || bytes.size() != release.size ||
         sha256(bytes) != release.digest)
@@ -169,6 +170,8 @@ bool Transaction::apply(const fs::path& file, const Release& release, std::strin
     auto original = openImage(target, 0);
     auto old = readFile(original.get());
     originalDigest = sha256(old);
+    if (!expectedOriginal.empty() && originalDigest != expectedOriginal)
+        return false;
     installedDigest = release.digest;
     path = tempRoot() / (prefix + uniqueId() + L".bak");
     backup = createBackup(path);

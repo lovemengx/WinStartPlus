@@ -5,6 +5,7 @@
 #include "reorder-motion.h"
 namespace plusmenu::ui {
 std::filesystem::path pinTarget(const Key& key);
+fire_and_forget launchAdmin(HWND controller, Key key, bool inFolder);
 // 由宿主 UI 线程持有。对外只开放启动入口，事件通过弱引用回到会话。
 class Session : public std::enable_shared_from_this<Session> {
   public:

@@ -1,6 +1,7 @@
 #include "../../src/update/transaction.h"
 #include "../../src/identity.h"
 #include "../../src/update/elevation.h"
+#include "../../src/update/migration.h"
 #include "../../src/update/sources.h"
 #include <future>
 #include <thread>
@@ -152,6 +153,9 @@ void testUpdates() {
     assert(r.tag == L"v0.5.10" && r.notes == L"• 变更十\r\n");
     assert(result.rbegin()->second.notes == L"• 变更九\r\n");
     assert(installWorker(L"") != 0);
+    assert(!canMigrate(nullptr));
+    assert(migrationWorker(L"0 0") != 0);
+    assert(migrationWorker(L"123 456 unexpected") != 0);
     assert(installWorker(L"123 invalid ../test 1 bad") != 0);
     assert(startInstall(nullptr, r) == Install::Direct);
     assert(r.installable() && sha256("abc") == r.digest);

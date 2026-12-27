@@ -13,7 +13,8 @@ enum class Refresh {
 using ReviewPoll = Refresh (*)(HWND);
 enum class Confirmation {
     DisableStartup,
-    ExitAndClean
+    ExitAndClean,
+    EnableAdmin
 };
 bool confirm(HWND owner, Confirmation action);
 void showAbout(HWND owner);

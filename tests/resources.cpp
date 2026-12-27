@@ -73,6 +73,32 @@ void testAboutButtons() {
     }
 }
 
+void testEnableButtons() {
+    for (int id : {IDOK, IDCANCEL}) {
+        const Releases empty;
+        Dialog dialog{empty, nullptr, nullptr, false, Confirmation::EnableAdmin};
+        struct Click {
+            Dialog& dialog;
+            int id;
+            HWND window{};
+        } click{dialog, id};
+        auto result = DialogBoxParamW(
+            GetModuleHandleW(nullptr), MAKEINTRESOURCEW(220), nullptr,
+            [](HWND w, UINT msg, WPARAM wp, LPARAM lp) -> INT_PTR {
+                if (msg != WM_INITDIALOG)
+                    return procedure(w, msg, wp, lp);
+                auto& test = *reinterpret_cast<Click*>(lp);
+                test.window = w;
+                SetWindowLongPtrW(w, DWLP_USER, LONG_PTR(&test.dialog));
+                SendDlgItemMessageW(w, test.id, BM_CLICK, 0, 0);
+                PostMessageW(w, WM_CLOSE, 0, 0);
+                return FALSE;
+            },
+            LPARAM(&click));
+        assert(result == id && click.window && !IsWindow(click.window));
+    }
+}
+
 void dialogs() {
     int closed = 0;
     auto rich = LoadLibraryExW(L"Msftedit.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -81,14 +107,17 @@ void dialogs() {
     Releases offers;
     offers[{0, 5, 22}] = {L"WinStartPlus", L"Test", L"v0.5.22"};
     for (int i = 1; i <= 10; i++) {
-        for (int id : {201, 210, 220, 220}) {
+        for (int id : {201, 210, 220, 220, 220}) {
             HWND w = CreateDialogParamW(
                 GetModuleHandleW(nullptr), MAKEINTRESOURCEW(id), nullptr,
                 [](HWND, UINT, WPARAM, LPARAM) -> INT_PTR { return FALSE; }, 0);
             assert(w);
             Dialog d{offers, nullptr, nullptr, id == 210};
-            if (id == 220)
-                d.action = closed % 2 ? Confirmation::DisableStartup : Confirmation::ExitAndClean;
+            if (id == 220) {
+                int action = closed % 3;
+                d.action = action == 0 ? Confirmation::EnableAdmin
+                                       : action == 1 ? Confirmation::DisableStartup : Confirmation::ExitAndClean;
+            }
             d.theme(w);
             d.layout(w);
             if (d.action)
@@ -102,7 +131,7 @@ void dialogs() {
         }
     }
 
-    assert(closed == 40);
+    assert(closed == 50);
 }
 
 static std::string contents(const fs::path& path) {
@@ -139,7 +168,10 @@ static void testReplacement(const fs::path& file) {
     };
     auto old = runCopy(file, L"--old");
     ScopeExit close([&] { CloseHandle(old); });
-    assert(update.apply(file, release, after));
+    // 旧版迁移必须匹配登记的原始文件，校验失败不能生成备份或替换目标。
+    assert(!update.apply(file, release, after, sha256("different installation")));
+    assert(update.backupPath().empty() && contents(file) == before);
+    assert(update.apply(file, release, after, sha256(before)));
     assert(update.backupPath().parent_path() != file.parent_path());
     assert(fs::exists(update.backupPath()) && !DeleteFileW(update.backupPath().c_str()));
     assert(contents(file) == after);
@@ -208,6 +240,7 @@ int main(int argc, char** argv) {
     winrt::init_apartment(winrt::apartment_type::single_threaded);
     ScopeExit apartment([] { winrt::uninit_apartment(); });
     testAboutButtons();
+    testEnableButtons();
     testWindowPicker();
     auto dir = fs::absolute("build") / ("resources-" + std::to_string(GetCurrentProcessId()));
     assert(fs::create_directory(dir));

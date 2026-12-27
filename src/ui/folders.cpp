@@ -4,7 +4,6 @@
 #include <propkey.h>
 
 namespace plusmenu::ui {
-
 void Session::unwatchFolders() {
     tryCleanup([&] { hideTileName(); });
     folderHovers.clear();
@@ -53,9 +52,10 @@ static fire_and_forget revealTarget(Key key) {
                 L"WinStartPlus", MB_OK | MB_ICONWARNING);
 }
 
-// 复用 Windows 提供的原始菜单项，保留图标、命令绑定和系统确认流程。
+// 复用 Windows 提供的原始菜单项；管理员命令统一转交普通权限托盘。
 static bool appCommands(const Windows::Foundation::Collections::IVector<MenuFlyoutItemBase>& source,
-                        const ToggleMenuFlyoutItem& option, const Key& key, const MenuFlyoutItem& activate) {
+                        const ToggleMenuFlyoutItem& option, const Key& key, const MenuFlyoutItem& activate,
+                        HWND controller, bool inFolder) {
     appmenu::Selection selection;
     for (unsigned i = 0; i < source.Size(); ++i) {
         auto item = source.GetAt(i).try_as<MenuFlyoutItem>();
@@ -92,6 +92,15 @@ static bool appCommands(const Windows::Foundation::Collections::IVector<MenuFlyo
         auto item = source.GetAt(i).as<MenuFlyoutItem>();
         auto text = item.Text();
         auto command = appmenu::identify(text);
+        if (command.action == appmenu::Admin && option) {
+            // 替换原命令，避免系统绑定和托盘各启动一次。
+            item = MenuFlyoutItem();
+            item.Text(text);
+            FontIcon icon;
+            icon.Glyph(L"\uEA18");
+            item.Icon(icon);
+            item.Click([controller, key, inFolder](auto, auto) { launchAdmin(controller, key, inFolder); });
+        }
         if (command.label != std::wstring_view(text))
             item.Text(hstring(command.label));
         items.emplace_back(item);
@@ -162,7 +171,7 @@ void Session::menuCommands() {
                     switchRunning(s.weak_from_this(), key, s.targets[key]);
                 }));
             }
-            if (appCommands(source, option, context, activate)) {
+            if (appCommands(source, option, context, activate, controller, bool(activeFolder))) {
                 lastPopup = make_weak(presenter);
                 context.clear();
             }
@@ -248,6 +257,9 @@ void Session::checkFolder() {
         }
     }
     auto target = modal ? find(modal, L"ExpandedFolderNameTextBox") : FE(nullptr);
+    // Windows 11 26xxx 的文件夹标题不再使用旧名称；只要内部网格已加载，仍视为文件夹已打开。
+    if (!target && !folderGrids.empty())
+        target = folderGrids.front().grid;
     if (target == activeFolder && !dirty)
         return;
     folder.restore();

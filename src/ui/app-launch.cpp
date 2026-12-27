@@ -1,11 +1,10 @@
 #include "session.h"
 #include "../platform/start-menu.h"
-#include <shellapi.h>
+#include "../platform/tile-request.h"
 
 namespace plusmenu::ui {
-
 // 仅接受本次实际点击的 Windows 固定项，不从布局文件读取命令行。
-static fire_and_forget launchAdmin(Key key, bool inFolder) {
+fire_and_forget launchAdmin(HWND controller, Key key, bool inFolder) {
     try {
         // 先收起菜单再请求授权，避免 UAC 抢走焦点。文件夹会先消费一次 Esc。
         auto foreground = GetForegroundWindow();
@@ -13,28 +12,21 @@ static fire_and_forget launchAdmin(Key key, bool inFolder) {
             co_await resume_after(std::chrono::milliseconds(startDismissMs));
             if (inFolder && dismissStart(foreground))
                 co_await resume_after(std::chrono::milliseconds(startDismissMs));
-        } else {
-            co_await resume_background();
         }
-        auto id = key.substr(7);
-        auto path = id.size() > 2 && id[1] == L':' ? id : L"shell:AppsFolder\\" + id;
-        PIDLIST_ABSOLUTE raw{};
-        check_hresult(SHParseDisplayName(path.c_str(), nullptr, &raw, 0, nullptr));
-        std::unique_ptr<std::remove_pointer_t<PIDLIST_ABSOLUTE>, decltype(&ILFree)> item(raw, ILFree);
-        SHELLEXECUTEINFOW info{};
-        info.cbSize = sizeof(info);
-        info.fMask = SEE_MASK_INVOKEIDLIST | SEE_MASK_NOASYNC;
-        info.lpIDList = item.get();
-        info.lpVerb = L"runas";
-        info.nShow = SW_SHOWNORMAL;
-        if (ShellExecuteExW(&info) || GetLastError() == ERROR_CANCELLED)
+        co_await resume_background();
+        DWORD pid{};
+        GetWindowThreadProcessId(controller, &pid);
+        auto client = TileRequest::send(pid, key);
+        DWORD_PTR accepted{};
+        if (client && SendMessageTimeoutW(controller, notifyAdminTile, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                                          2000, &accepted) && accepted)
             co_return;
     } catch (...) {
     }
     MessageBoxW(
         nullptr,
-        tr(L"无法以管理员身份运行此应用。请在右键菜单中关闭默认管理员选项后重试。",
-           L"Unable to run this app as administrator. Uncheck Always run as administrator and retry."),
+        tr(L"无法将管理员请求交给托盘程序。请确认 WinStartPlus 正在运行后重试。",
+           L"Could not hand the administrator request to the tray app. Make sure WinStartPlus is running and retry."),
         L"WinStartPlus", MB_OK | MB_ICONWARNING);
 }
 
@@ -136,7 +128,7 @@ void Session::watchAppClicks(const GridView& grid, const FE& cell) {
                            e.Handled(true);
                            s.restoreClick();
                            if (s.drag.empty() && !s.transition.fromFolder && s.state.runAsAdmin.contains(key))
-                               launchAdmin(key, grid != s.list);
+                               launchAdmin(s.controller, key, grid != s.list);
                        }));
     (inFolder ? folderClicks : appClicks).push_back({std::move(press), std::move(tap)});
 }

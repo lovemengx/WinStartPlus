@@ -1,6 +1,8 @@
 #include "../../src/platform/startup.h"
+#include "../../src/platform/tile-request.h"
 #include "../../src/platform/host-status.h"
 #include <cassert>
+#include <cstdio>
 
 static void testHostStatus() {
     using namespace plusmenu::hostStatus;
@@ -36,14 +38,51 @@ static void testHostStatus() {
     DestroyWindow(receiver);
 }
 
+static void testAuthorization() {
+    using plusmenu::Authorization;
+    assert(Authorization::validTile(L"tile-W~C:\\Program Files\\Example\\Example.exe"));
+    assert(Authorization::validTile(L"tile-W~Microsoft.Windows.Example"));
+    assert(Authorization::validTile(L"tile-P~Package_family!App"));
+    for (const auto* key :
+         {L"", L"tile-W~", L"tile-X~bad", L"tile-W~https://example.com", L"tile-W~C:relative.exe",
+          L"tile-W~\\\\server\\app.exe", L"tile-W~\"C:\\example.exe\" /extra", L"tile-P~C:\\example.exe"}) {
+        assert(Authorization::launchTile(key) == ERROR_INVALID_PARAMETER);
+    }
+    std::wstring embedded = L"tile-W~Example";
+    embedded.push_back(0);
+    embedded += L"Extra";
+    assert(!Authorization::validTile(embedded));
+    assert(Authorization::moveWindow(nullptr, 0, nullptr) == ERROR_INVALID_PARAMETER);
+    HANDLE child{};
+    assert(Authorization::install(nullptr, GUID{}, {}, child) == ERROR_INVALID_PARAMETER && !child);
+    plusmenu::TileRequest server;
+    assert(server.listen());
+    auto pid = GetCurrentProcessId();
+    assert(!plusmenu::TileRequest::send(pid, L"tile-X~fake"));
+    const std::wstring key = L"tile-W~Microsoft.Windows.Example";
+    auto sender = plusmenu::TileRequest::send(pid, key);
+    assert(sender && server.receive(pid + 1).empty());
+    for (int i = 0; i < 3; ++i) {
+        sender = plusmenu::TileRequest::send(pid, key);
+        assert(sender && server.receive(pid) == key);
+        assert(server.receive(pid).empty());
+    }
+}
+
 void testStartup() {
+    testAuthorization();
     testHostStatus();
     using namespace plusmenu::startup;
     auto path = L"Software\\WinStartPlus.Tests-" + std::to_wstring(GetCurrentProcessId());
     HKEY root{};
     DWORD disposition{};
-    assert(RegCreateKeyExW(HKEY_CURRENT_USER, path.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &root,
-                           &disposition) == ERROR_SUCCESS);
+    auto created = RegCreateKeyExW(HKEY_CURRENT_USER, path.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &root,
+                                   &disposition);
+    if (created == ERROR_ACCESS_DENIED) {
+        std::fprintf(stderr, "Startup registry assertions skipped: registry access denied by the test environment\n");
+        return;
+    }
+    assert(created == ERROR_SUCCESS);
     assert(disposition == REG_CREATED_NEW_KEY);
     assert(!enabled(root));
     assert(setEnabled(true, root) == ERROR_SUCCESS);

@@ -13,7 +13,8 @@ class Transaction {
     std::wstring originalDigest, installedDigest;
 
   public:
-    bool apply(const fs::path& file, const Release& release, std::string_view bytes);
+    bool apply(const fs::path& file, const Release& release, std::string_view bytes,
+               std::wstring_view expectedOriginal = {});
     HANDLE takeRetiredImage() {
         return retired.release();
     }

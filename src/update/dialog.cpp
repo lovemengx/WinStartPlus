@@ -58,11 +58,13 @@ struct Dialog {
     }
     void layout(HWND w) {
         dpi = GetDpiForWindow(w);
+        const bool enableAdmin = action && *action == Confirmation::EnableAdmin;
         MONITORINFO m{sizeof(m)};
         GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &m);
         auto work = m.rcWork;
-        int width = std::min(px(action ? 464 : 572), int(work.right - work.left) - px(32));
-        int height = std::min(px(action ? 272 : about ? 412 : 528), int(work.bottom - work.top) - px(32));
+        int width = std::min(px(action && !enableAdmin ? 464 : 572), int(work.right - work.left) - px(32));
+        int height = std::min(px(enableAdmin ? 412 : action ? 272 : about ? 412 : 528),
+                              int(work.bottom - work.top) - px(32));
         SetWindowPos(w, nullptr, (work.right + work.left - width) / 2, (work.top + work.bottom - height) / 2,
                      width, height, SWP_NOZORDER);
         RECT r{};
@@ -71,10 +73,10 @@ struct Dialog {
             MoveWindow(GetDlgItem(w, id), x, y, width, height, FALSE);
         };
         int pad = px(22);
-        move(202, px(78), px(action ? 26 : 16), r.right - px(94), px(30));
-        if (!action)
+        move(202, px(78), px(action && !enableAdmin ? 26 : 16), r.right - px(94), px(30));
+        if (!action || enableAdmin)
             move(204, px(79), px(48), r.right - px(94), px(22));
-        panel = {pad, px(action ? 82 : about ? 86 : 108), r.right - pad, r.bottom - px(78)};
+        panel = {pad, px(enableAdmin ? 86 : action ? 82 : about ? 86 : 108), r.right - pad, r.bottom - px(78)};
         int inset = px(16);
         int left = panel.left + inset, inside = panel.right - panel.left - 2 * inset;
         if (about) {
@@ -83,6 +85,11 @@ struct Dialog {
             move(213, left, panel.bottom - px(74), inside, px(28));
             move(214, left, panel.bottom - px(44), inside, px(28));
             move(IDOK, r.right - pad - px(116), r.bottom - px(58), px(116), px(36));
+        } else if (enableAdmin) {
+            move(211, left, panel.top + inset, inside, panel.bottom - panel.top - 2 * inset);
+            int accept = px(zh ? 148 : 184), cancel = px(96);
+            move(IDOK, r.right - pad - accept, r.bottom - px(58), accept, px(36));
+            move(IDCANCEL, r.right - pad - accept - px(10) - cancel, r.bottom - px(58), cancel, px(36));
         } else {
             if (action)
                 move(211, left, panel.top + inset, inside, panel.bottom - panel.top - 2 * inset);
@@ -101,7 +108,7 @@ struct Dialog {
         title = font(21, FW_SEMIBOLD);
         regular = font(14, FW_NORMAL);
         SendDlgItemMessageW(w, 202, WM_SETFONT, WPARAM(title), FALSE);
-        if (action) {
+        if (action && !enableAdmin) {
             SendDlgItemMessageW(w, 211, WM_SETFONT, WPARAM(regular), FALSE);
             return;
         }
@@ -113,10 +120,38 @@ struct Dialog {
             link = CreateFontIndirectW(&lf);
             for (int id : {211, 212, 213, 214})
                 SendDlgItemMessageW(w, id, WM_SETFONT, WPARAM(regular), FALSE);
-        } else
+        } else if (enableAdmin)
+            SendDlgItemMessageW(w, 211, WM_SETFONT, WPARAM(regular), FALSE);
+        else
             SendDlgItemMessageW(w, 205, WM_SETFONT, WPARAM(regular), FALSE);
     }
     void fillConfirmation(HWND w) {
+        if (*action == Confirmation::EnableAdmin) {
+            SetWindowTextW(w, zh ? L"WinStartPlus - 管理员增强模式"
+                                 : L"WinStartPlus - Administrator enhanced mode");
+            SetDlgItemTextW(w, 202, zh ? L"开启管理员增强模式" : L"Turn on administrator enhanced mode");
+            ShowWindow(GetDlgItem(w, 204), SW_SHOW);
+            SetDlgItemTextW(w, 204, zh ? L"一次授权  ·  重启后继续生效  ·  可随时关闭"
+                                         : L"One approval  ·  Survives restart  ·  Can be turned off anytime");
+            SetDlgItemTextW(
+                w, 211,
+                zh ? L"开启后，WinStartPlus 将统一管理以下操作。\r\n\r\n"
+                     L"• 以管理员身份启动应用（含支持的脚本快捷方式）\r\n"
+                     L"• 跨显示器移动管理员窗口\r\n"
+                     L"• 安装需要管理员权限的 WinStartPlus 更新\r\n\r\n"
+                     L"此设置将在重启电脑后继续生效。你可以随时在托盘菜单中关闭。"
+                   : L"WinStartPlus will manage these operations.\r\n\r\n"
+                     L"• Launch apps as administrator (including supported script shortcuts)\r\n"
+                     L"• Move elevated windows between displays\r\n"
+                     L"• Install WinStartPlus updates that need administrator rights\r\n\r\n"
+                     L"This setting will remain in effect after restarting your PC. You can turn it off from "
+                     L"the tray at any time.");
+            SetDlgItemTextW(w, IDOK, zh ? L"开启增强模式" : L"Turn on enhanced mode");
+            SetDlgItemTextW(w, IDCANCEL, zh ? L"取消" : L"Cancel");
+            SendMessageW(w, DM_SETDEFID, IDOK, 0);
+            return;
+        }
+        ShowWindow(GetDlgItem(w, 204), SW_HIDE);
         if (*action == Confirmation::DisableStartup) {
             SetWindowTextW(w, zh ? L"WinStartPlus - 登录时启动" : L"WinStartPlus - Start at login");
             SetDlgItemTextW(w, 202, zh ? L"关闭“登录时启动”？" : L"Turn off Start at login?");
@@ -130,9 +165,10 @@ struct Dialog {
             SetDlgItemTextW(w, 202, zh ? L"退出并清理组件？" : L"Exit and clean up?");
             SetDlgItemTextW(
                 w, 211,
-                zh ? L"清理组件时，开始菜单可能会短暂重启。\r\n你的分组、布局和登录启动设置都会保留。"
-                   : L"Start may restart briefly during cleanup. Your groups, layout and login settings will "
-                     L"be kept.");
+                zh ? L"清理组件时，开始菜单可能会短暂重启。\r\n管理员增强模式将被关闭，授权和代理服务会被移除。\r\n你的分组、布局和登录启动设置都会保留。"
+                   : L"Start may restart briefly during cleanup. Administrator enhanced mode will turn off, "
+                     L"and its authorization and broker service will be removed. Your groups, layout and login "
+                     L"settings will be kept.");
             SetDlgItemTextW(w, IDOK, zh ? L"退出并清理" : L"Exit and clean up");
         }
         SetDlgItemTextW(w, IDCANCEL, zh ? L"取消" : L"Cancel");
@@ -296,7 +332,8 @@ INT_PTR CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) noexcept try 
         }
         ShowWindow(w, SW_SHOW);
         SetForegroundWindow(w);
-        SetFocus(GetDlgItem(w, d->about ? IDOK : IDCANCEL));
+        const bool positive = d->about || (d->action && *d->action == Confirmation::EnableAdmin);
+        SetFocus(GetDlgItem(w, positive ? IDOK : IDCANCEL));
         return FALSE;
     }
     if (!d)

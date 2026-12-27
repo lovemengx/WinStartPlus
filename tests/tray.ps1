@@ -27,12 +27,12 @@ function Invoke-TrayItem([int]$index,[bool]$checked) {
 
     $menu=[TrayTest]::SendMessage($popup,0x1e1,0,0)
     $rect=[TrayTest+Rect]::new()
-    Assert-Menu ([TrayTest]::GetMenuItemCount($menu) -eq 6) 'Expected four commands and two separators'
-    $names='登录时启动','','检查新版本','关于此软件','','退出并清理'
-    foreach($i in 1,4){
+    Assert-Menu ([TrayTest]::GetMenuItemCount($menu) -eq 7) 'Expected five commands and two separators'
+    $names='登录时启动','管理员增强模式(实验)','','检查新版本','关于此软件','','退出并清理'
+    foreach($i in 2,5){
         Assert-Menu (([TrayTest]::GetMenuState($menu,$i,0x400) -band 0x800) -ne 0) 'Missing separator'
     }
-    foreach($i in 0,2,3,5){
+    foreach($i in 0,1,3,4,6){
         $label=[Text.StringBuilder]::new(64)
         [void][TrayTest]::GetMenuString($menu,$i,$label,64,0x400)
         Assert-Menu ($label.ToString() -eq $names[$i]) "Unexpected command $label"
@@ -92,11 +92,11 @@ if($ExitAndClean){
     $cache=Split-Path $layoutFile
     $loaded=@((Get-Process -Id $owner).Modules | Where-Object FileName -like "$cache\WinStartPlus-*.dll" | ForEach-Object FileName)
     Assert-Menu ($loaded.Count -gt 0) 'No loaded UI DLL'
-    Invoke-TrayItem 5 $enabled
+    Invoke-TrayItem 6 $enabled
     Confirm-TrayAction '退出并清理' $false
     Assert-Menu (!$app.HasExited -and (Get-Process -Id $owner -ErrorAction Ignore)) 'Cancel interrupted Start'
     Test-Brand $true
-    Invoke-TrayItem 5 $enabled
+    Invoke-TrayItem 6 $enabled
     Confirm-TrayAction '退出并清理' $true
     Assert-Menu ($app.WaitForExit(6000)) 'Cleanup timed out'
     foreach($module in $loaded){
@@ -108,7 +108,7 @@ if($ExitAndClean){
     return
 }
 try {
-    Invoke-TrayItem 3 $enabled
+    Invoke-TrayItem 4 $enabled
     $about=[StartWindow]::FindWindow('#32770','关于此软件')
     [uint32]$aboutOwner=0
     [void][StartWindow]::GetWindowThreadProcessId($about,[ref]$aboutOwner)

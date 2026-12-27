@@ -195,10 +195,10 @@ int main() {
     primary.rcWork = {0, 0, 1920, 1032};
     left.rcMonitor = {-1280, 0, 0, 800};
     left.rcWork = {-1280, 40, 0, 800};
-    auto moved = AppWindow::relocated({100, 80, 600, 480}, primary, left, false);
-    assert(moved.left == -1180 && moved.top == 80 && moved.right == -680 && moved.bottom == 480);
-    moved = AppWindow::relocated({0, 0, 1800, 1000}, primary, left, true);
-    assert(EqualRect(&moved, &left.rcWork));
+    auto rect = AppWindow::relocated({100, 80, 600, 480}, primary, left, false);
+    assert(rect.left == -1180 && rect.top == 80 && rect.right == -680 && rect.bottom == 480);
+    rect = AppWindow::relocated({0, 0, 1800, 1000}, primary, left, true);
+    assert(EqualRect(&rect, &left.rcWork));
     OpenApps open;
     open.record(L"Vendor.App_123!Main", {});
     open.record(LR"(C:\Tools\App.exe)", {});
