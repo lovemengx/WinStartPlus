@@ -2,7 +2,7 @@
 #include "../core/pin-sync.h"
 #include "../core/window-dots.h"
 #include "folder-previews.h"
-#include "../platform/open-apps.h"
+#include "../platform/window-targets.h"
 #include "reorder-motion.h"
 #include <winrt/Windows.UI.Xaml.Shapes.h>
 namespace plusmenu::ui {
@@ -75,13 +75,13 @@ class Session : public std::enable_shared_from_this<Session> {
     };
     std::map<Key, RunningMark> marks, folderMarks;
     void updateMark(const Key& key, RunningMark& mark);
-    std::map<Key, Key> targets;
+    WindowTargets targets;
     std::map<Key, std::vector<AppWindow>> running;
-    static fire_and_forget switchRunning(std::weak_ptr<Session> weak, Key key, Key target);
+    static fire_and_forget switchRunning(std::weak_ptr<Session> weak, Key key, WindowTarget target);
     ULONGLONG nextScan = 0;
-    std::weak_ptr<std::map<Key, Key>> scanning;
+    std::weak_ptr<WindowTargets> scanning;
     void refreshRunning();
-    static fire_and_forget scanWindows(std::weak_ptr<Session> weak, std::shared_ptr<std::map<Key, Key>> pins);
+    static fire_and_forget scanWindows(std::weak_ptr<Session> weak, std::shared_ptr<WindowTargets> pins, bool changed);
     void restoreClick();
     FE adminBadge() const;
 

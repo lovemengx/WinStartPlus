@@ -3,11 +3,63 @@
 #undef GetCurrentTime
 #include <winrt/Windows.Foundation.h>
 #include "../src/storage/settings.h"
-#include "../src/platform/open-apps.h"
+#include "../src/platform/window-targets.h"
 #include "../src/platform/shortcuts.h"
 #include <cassert>
 #include <cstdio>
 using namespace plusmenu;
+static void testSharedTargets() {
+    assert(processArgs(GetCurrentProcessId()) == launchArgs(GetCommandLineW()));
+    assert(!processArgs(0));
+    auto plain = launchArgs(L"shell.exe");
+    auto first = launchArgs(LR"("C:\Test Tools\shell.exe" -File "A B.ps1")");
+    auto second = launchArgs(LR"(shell.exe -File "C D.ps1")");
+    assert(plain && plain->empty() && first && second && *first != *second);
+    assert(first == launchArgs(LR"(app.exe   -File   "A B.ps1")"));
+    assert(first != launchArgs(LR"(app.exe -File "a b.ps1")"));
+    assert(first != launchArgs(LR"(app.exe -File "A B.ps1" "")"));
+
+    WindowTargets pins;
+    pins[L"plain"].path = L"shell.exe";
+    pins[L"one"].path = L"SHELL.EXE";
+    pins[L"two"].path = L"shell.exe";
+    pins[L"single"].path = L"single.exe";
+    int reads{};
+    auto read = [&](const std::wstring& id) {
+        ++reads;
+        return std::make_shared<const LaunchArgs>(id == L"plain" ? *plain : id == L"one" ? *first : *second);
+    };
+    groupTargets(pins, read);
+    groupTargets(pins, read);
+    assert(reads == 3 && !pins.at(L"single").shared);
+    OpenApps apps;
+    WindowMatcher matcher(apps);
+    for (DWORD pid = 1; pid <= 5; ++pid)
+        apps.record(L"shell.exe", {reinterpret_cast<HWND>(UINT_PTR(pid)), pid});
+    matcher.arguments = {
+        {1, plain}, {2, first}, {3, second}, {4, std::nullopt}, {5, launchArgs(L"shell.exe -Other")}};
+    auto find = [&](const Key& id) { return matcher.matches(id, pins.at(id)); };
+    assert(find(L"plain").size() == 1 && find(L"plain")[0].pid == 1);
+    auto direct = matcher.matches(L"SHELL.EXE", pins.at(L"plain"));
+    assert(direct.size() == 1 && direct.front().pid == 1);
+    auto unavailable = pins.at(L"one");
+    unavailable.args.reset();
+    assert(matcher.matches(L"one", unavailable).empty());
+    assert(find(L"one").size() == 1 && find(L"one")[0].pid == 2);
+    assert(find(L"two").size() == 1 && find(L"two")[0].pid == 3);
+    apps.record(L"single.exe", {nullptr, 6});
+    assert(find(L"single").size() == 1 && !matcher.arguments.contains(6));
+    pins[L"duplicate"] = pins.at(L"two");
+    groupTargets(pins, read);
+    assert(find(L"two").empty() && find(L"duplicate").empty());
+    apps.recordApp({nullptr, 7}, L"two", {L"", L"shell.exe"});
+    assert(find(L"two").size() == 1 && find(L"two")[0].pid == 7);
+    pins.erase(L"duplicate");
+    pins.erase(L"plain");
+    pins.erase(L"one");
+    groupTargets(pins, read);
+    assert(!pins.at(L"two").shared && find(L"two").size() == 6);
+}
 void testResize(const wchar_t* file) {
     const Bounds screen{0, 0, 1920, 1032}, original{137, 70, 800, 880};
     for (int tile = Layout::minTile; tile <= Layout::maxTile; ++tile)
@@ -199,6 +251,7 @@ int main() {
     assert(rect.left == -1180 && rect.top == 80 && rect.right == -680 && rect.bottom == 480);
     rect = AppWindow::relocated({0, 0, 1800, 1000}, primary, left, true);
     assert(EqualRect(&rect, &left.rcWork));
+    testSharedTargets();
     OpenApps open;
     open.record(L"Vendor.App_123!Main", {});
     open.record(LR"(C:\Tools\App.exe)", {});
