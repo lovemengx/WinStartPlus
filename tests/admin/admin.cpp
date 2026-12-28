@@ -1,5 +1,6 @@
 #include "../../src/admin/account.h"
 #include "../../src/admin/broker.h"
+#include "../../src/admin/pipe.h"
 #include "../../src/admin/policy.h"
 #include "../../src/admin/protocol.h"
 #include "../../src/admin/target.h"
@@ -9,6 +10,7 @@
 #include <fstream>
 #include <iostream>
 #include <shobjidl.h>
+#include <thread>
 
 using namespace plusmenu::admin;
 namespace {
@@ -293,6 +295,104 @@ void testUpdateBinding() {
     update.process.reset();
     assert(!update.permits(pid, caller, policy, oldHash));
 }
+// 使用独立管道，不连接已安装的服务，不操作真实窗口。
+void testMoveTransport() {
+    auto name = L"\\\\.\\pipe\\WinStartPlus.Test.Move." + std::to_wstring(GetCurrentProcessId());
+    assert(connectBrokerPipe(name.c_str(), 1000, false) == INVALID_HANDLE_VALUE);
+    assert(connectBrokerPipe(name.c_str(), 10, true) == INVALID_HANDLE_VALUE);
+    Request move;
+    move.kind = Kind::MoveWindow;
+    move.id = 13;
+    move.hwnd = 1;
+    move.monitor = 2;
+    move.peerPid = 3;
+    for (int scenario = 0; scenario < 4; ++scenario) {
+        std::thread server([&] {
+            HANDLE pipe = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                                           PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1,
+                                           4096, 4096, 0, nullptr);
+            assert(pipe != INVALID_HANDLE_VALUE);
+            assert(ConnectNamedPipe(pipe, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED);
+            std::vector<uint8_t> bytes;
+            assert(readMessage(pipe, bytes));
+            auto received = decodeRequest(bytes.data(), bytes.size());
+            assert(received.kind == Kind::MoveWindow && received.id == move.id);
+            if (scenario != 3) {
+                Response response;
+                response.id = scenario == 2 ? move.id + 1 : move.id;
+                response.status = scenario == 0 ? Status::Ok : Status::Disabled;
+                assert(writeMessage(pipe, encodeResponse(response)));
+                FlushFileBuffers(pipe);
+            }
+            DisconnectNamedPipe(pipe);
+            CloseHandle(pipe);
+        });
+        HANDLE client = connectBrokerPipe(name.c_str(), 1000, true);
+        assert(client != INVALID_HANDLE_VALUE);
+        auto reply = exchangeBrokerRequest(client, move);
+        CloseHandle(client);
+        server.join();
+        assert(reply.id == move.id);
+        assert(reply.status == (scenario == 0 ? Status::Ok
+                               : scenario == 1 ? Status::Disabled
+                                               : Status::OutcomeUnknown));
+    }
+}
+
+void testPersistentPipe() {
+    auto name = L"\\\\.\\pipe\\WinStartPlus.Test.Persistent." + std::to_wstring(GetCurrentProcessId());
+    HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    assert(stop);
+    std::thread server([&] {
+        bool retired = serveBrokerPipe(name.c_str(), nullptr, stop, [](HANDLE pipe, DWORD pid) {
+            assert(pid == GetCurrentProcessId());
+            std::vector<uint8_t> bytes;
+            if (!readMessage(pipe, bytes))
+                return false;
+            auto request = decodeRequest(bytes.data(), bytes.size());
+            Response response;
+            response.id = request.id;
+            response.status = request.kind == Kind::Query ? Status::Active : Status::Ok;
+            assert(writeMessage(pipe, encodeResponse(response)));
+            FlushFileBuffers(pipe);
+            return request.kind == Kind::Disable;
+        });
+        assert(retired);
+    });
+    auto connect = [&] {
+        HANDLE client = connectBrokerPipe(name.c_str(), 1000, true);
+        assert(client != INVALID_HANDLE_VALUE);
+        return client;
+    };
+    // 空连接和截断请求不能污染下一个客户端。
+    CloseHandle(connect());
+    HANDLE partial = connect();
+    uint32_t size = 100;
+    assert(writeAll(partial, &size, sizeof(size)));
+    CloseHandle(partial);
+    for (unsigned i = 0; i <= 200; ++i) {
+        HANDLE client = connect();
+        Request request;
+        request.id = i + 1;
+        request.kind = i == 200 ? Kind::Disable : i % 2 ? Kind::MoveWindow : Kind::Query;
+        auto reply = exchangeBrokerRequest(client, request);
+        CloseHandle(client);
+        assert(reply.id == request.id);
+        assert(reply.status == (request.kind == Kind::Query ? Status::Active : Status::Ok));
+    }
+    server.join();
+    assert(connectBrokerPipe(name.c_str(), 100, false) == INVALID_HANDLE_VALUE);
+    std::thread idle([&] {
+        assert(!serveBrokerPipe(name.c_str(), nullptr, stop, [](HANDLE, DWORD) { return false; }));
+    });
+    CloseHandle(connect());
+    SetEvent(stop);
+    while (WaitForSingleObject(idle.native_handle(), 50) == WAIT_TIMEOUT)
+        CancelSynchronousIo(idle.native_handle());
+    idle.join();
+    CloseHandle(stop);
+}
+
 void testClientWithoutService() {
     auto mode = queryMode();
     assert(mode.status != Status::Ok && mode.status != Status::Active);
@@ -308,6 +408,8 @@ int main() {
     testPolicy();
     testAccount();
     testUpdateBinding();
+    testMoveTransport();
+    testPersistentPipe();
     testClientWithoutService();
     CoUninitialize();
     std::cout << "Administrator protocol, target binding, policy and fallback tests passed\n";

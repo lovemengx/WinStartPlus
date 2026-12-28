@@ -112,7 +112,8 @@ bool move(const Request& job, Response& response) {
     if (attached)
         AttachThreadInput(own, foregroundThread, FALSE);
     response.pid = pid;
-    return GetForegroundWindow() == hwnd;
+    // 移动结果已由上方的显示器和最小化状态确认。跨线程切换前台可能稍后才完成。
+    return true;
 }
 } // namespace
 

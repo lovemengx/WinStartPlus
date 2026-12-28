@@ -162,6 +162,15 @@ fire_and_forget Session::switchRunning(std::weak_ptr<Session> weak, Key key, Win
             co_return;
         // 系统菜单尚未释放前台权限时，托盘不能自行抢到焦点。由前台宿主完成交接。
         co_await ui;
+        if (windows.size() == 1 && result == TRUE) {
+            // 单窗口没有选择器接管前台。由仍在前台的开始菜单直接激活用户选中的窗口。
+            auto app = windows.front();
+            DWORD activePid{};
+            GetWindowThreadProcessId(GetForegroundWindow(), &activePid);
+            if (activePid == GetCurrentProcessId() && app.valid())
+                SetForegroundWindow(app.hwnd);
+            co_return;
+        }
         HWND picker = reinterpret_cast<HWND>(result);
         DWORD owner{};
         if (GetWindowThreadProcessId(picker, &owner) && owner == trayPid && GetForegroundWindow() == current)

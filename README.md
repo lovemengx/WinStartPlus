@@ -132,6 +132,8 @@ WinStartPlus 在 Windows 原有的开始菜单中调整固定区的显示方式�
 
 托盘程序继续以普通权限运行。开启时，[授权助手](src/admin/enable.cpp)核对托盘进程与自身的账户、会话、映像路径、文件标识和 SHA-256，再安装自动启动的本机服务 `WinStartPlusAdminBroker`。服务以 LocalSystem 身份运行，启动应用和移动窗口时由[短时助手](src/admin/session-helper.cpp)在当前用户的交互会话中执行操作，完成后退出。
 
+服务保留一个本机通信管道实例，每个连接只处理一次请求，并重新校验调用者身份。跨屏移动直接向代理请求，连接短暂不可用时有限重试。移动请求发出后如果无法确认结果，托盘会提示检查窗口所在屏幕，避免再次请求 UAC 重复执行。
+
 - **保护授权记录。** [策略文件](src/admin/policy.cpp)位于 `%ProgramData%\WinStartPlus\Admin\policy.bin`，记录用户安全标识（SID）、托盘路径和文件哈希。同目录的 `WinStartPlus.exe` 是服务副本。程序检查目录所有者、拒绝重解析点，限制普通用户写入。修改 `layout.json` 不能登记授权。
 - **核对请求来源。** [磁贴请求通道](src/platform/tile-request.h)核对开始菜单宿主和托盘进程。[代理服务](src/admin/broker.cpp)拒绝远程管道连接，校验登记路径和哈希，按用户、登录会话、进程 ID 和创建时间绑定托盘实例。
 - **核对启动目标。** [目标解析代码](src/admin/target.cpp)读取快捷方式的实际目标、参数和工作目录，核对目标路径与哈希，在创建进程期间锁定目标文件。脚本使用指定的系统解释器，PowerShell 使用 `-File`，不改动执行策略。

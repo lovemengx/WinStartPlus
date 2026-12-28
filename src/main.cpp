@@ -323,19 +323,23 @@ WindowMove pendingMove{};
 
 void queueMove(plusmenu::AppWindow app, HMONITOR monitor) {
     pendingMove = {app, monitor};
-    PostMessageW(window, requestMove, 0, 0);
+    if (!PostMessageW(window, requestMove, 0, 0))
+        pendingMove = {};
 }
 
 void authorizeMove(WindowMove move) {
     if (!move.valid())
         return;
-    AllowSetForegroundWindow(move.app.pid);
-    if (adminModeActive()) {
+    // 代理在处理移动请求时会核验授权，先查询再连接会撞上单实例管道的重建间隙。
+    if (!preview) {
         auto result = plusmenu::admin::moveApproved(move.app.hwnd, move.app.pid, move.monitor);
         if (result == plusmenu::admin::Status::Ok)
             return;
-        if (result == plusmenu::admin::Status::OutcomeUnknown)
+        if (result == plusmenu::admin::Status::OutcomeUnknown) {
+            showNotice(tr(L"无法确认移动结果，请检查窗口所在屏幕。",
+                          L"Could not confirm the move. Check which display the window is on."));
             return;
+        }
         if (result != plusmenu::admin::Status::Disabled && result != plusmenu::admin::Status::Unavailable &&
             result != plusmenu::admin::Status::NotAuthorized) {
             showNotice(tr(L"无法移动该管理员窗口。", L"Could not move this elevated window."));
@@ -343,6 +347,7 @@ void authorizeMove(WindowMove move) {
             return;
         }
     }
+    AllowSetForegroundWindow(move.app.pid);
     auto error = plusmenu::Authorization::moveWindow(move.app.hwnd, move.app.pid, move.monitor);
     if (error) {
         if (error != ERROR_CANCELLED)
@@ -399,9 +404,13 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
                 return app.pid == GetCurrentProcessId() || app.pid == host ||
                        GetAncestor(app.hwnd, GA_ROOT) != app.hwnd;
             });
+            const auto single = apps.size() == 1 ? apps.front().hwnd : nullptr;
             picker.show(GetModuleHandleW(nullptr), std::move(apps), data->dwData == pickerDark,
                         tr(L"切换至正在运行", L"Switch to running window"),
                         MonitorFromWindow(sender, MONITOR_DEFAULTTONEAREST), h, queueMove);
+            // 单窗口不创建选择器，告知前台宿主请求已受理。
+            if (single && pendingMove.app.hwnd == single)
+                return TRUE;
             return reinterpret_cast<LRESULT>(picker.handle());
         } catch (...) {
             return FALSE;

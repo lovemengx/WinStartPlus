@@ -612,56 +612,33 @@ bool retireService() {
     return ok;
 }
 
+bool serveClient(HANDLE pipe, DWORD clientPid) {
+    std::vector<uint8_t> input;
+    if (!readMessageWithin(pipe, input, 3000, serviceStop))
+        return false;
+    ClientResult result;
+    try {
+        auto request = decodeRequest(input.data(), input.size());
+        result = handleRequest(request, clientPid, *liveStore);
+    } catch (...) {
+        result.response.status = Status::InvalidRequest;
+    }
+    if (writeMessage(pipe, encodeResponse(result.response)))
+        FlushFileBuffers(pipe);
+    return result.retire;
+}
+
 DWORD WINAPI pipeWorker(void*) {
     PSECURITY_DESCRIPTOR descriptor{};
     SECURITY_ATTRIBUTES attributes{};
     if (!processSecurity(attributes, descriptor))
         return 1;
-    while (WaitForSingleObject(serviceStop, 0) != WAIT_OBJECT_0) {
-        Handle pipe(
-            CreateNamedPipeW(pipeName, PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
-                             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1,
-                             maxMessage + 4, maxMessage + 4, 0, &attributes),
-            CloseHandle);
-        if (!pipe) {
-            Sleep(50);
-            continue;
-        }
-        BOOL connected = ConnectNamedPipe(pipe.get(), nullptr) || GetLastError() == ERROR_PIPE_CONNECTED;
-        if (WaitForSingleObject(serviceStop, 0) == WAIT_OBJECT_0)
-            break;
-        if (!connected) {
-            if (GetLastError() == ERROR_NO_DATA)
-                continue;
-            Sleep(20);
-            continue;
-        }
-        DWORD clientPid{};
-        if (!GetNamedPipeClientProcessId(pipe.get(), &clientPid))
-            continue;
-        std::vector<uint8_t> input;
-        Response response;
-        bool retire = false;
-        if (!readMessageWithin(pipe.get(), input, 3000, serviceStop))
-            continue;
-        try {
-            auto request = decodeRequest(input.data(), input.size());
-            auto result = handleRequest(request, clientPid, *liveStore);
-            response = result.response;
-            retire = result.retire;
-        } catch (...) {
-            response.status = Status::InvalidRequest;
-        }
-        writeMessage(pipe.get(), encodeResponse(response));
-        FlushFileBuffers(pipe.get());
-        DisconnectNamedPipe(pipe.get());
-        if (retire) {
-            bindings.clear();
-            retireService();
-            break;
-        }
-    }
+    bool retire = serveBrokerPipe(pipeName, &attributes, serviceStop, serveClient);
     LocalFree(descriptor);
+    if (retire) {
+        bindings.clear();
+        retireService();
+    }
     return 0;
 }
 
@@ -711,16 +688,9 @@ int runService() {
     reportState(SERVICE_RUNNING);
     WaitForSingleObject(serviceStop, INFINITE);
     reportState(SERVICE_STOP_PENDING, 0, 3000);
-    Sleep(60);
-    for (int i = 0; i < 4; ++i) {
-        Handle wake(CreateFileW(pipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-                                SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr),
-                    CloseHandle);
-        if (wake)
-            break;
-        Sleep(30);
-    }
-    WaitForSingleObject(worker, 2000);
+    // 等待监听线程释放管道后再清理策略。取消可能阻塞的同步连接或刷新，不创建额外的客户端。
+    while (WaitForSingleObject(worker, 50) == WAIT_TIMEOUT)
+        CancelSynchronousIo(worker);
     CloseHandle(worker);
     CloseHandle(serviceStop);
     serviceStop = nullptr;
@@ -745,25 +715,14 @@ Response sendRequest(const Request& request, DWORD timeoutMs) {
     Response failure;
     failure.id = request.id;
     failure.status = Status::Unavailable;
-    if (!WaitNamedPipeW(pipeName, timeoutMs))
+    const bool retryRecreation = request.kind == Kind::MoveWindow || request.kind == Kind::Enroll;
+    HANDLE raw = connectBrokerPipe(pipeName, timeoutMs, retryRecreation);
+    if (raw == INVALID_HANDLE_VALUE)
         return failure;
-    Handle pipe(CreateFileW(pipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-                            SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr),
-                CloseHandle);
-    if (!pipe)
-        return failure;
+    Handle pipe(raw, CloseHandle);
     if (!pipeServerIsService(pipe.get()))
         return failure;
-    if (!writeMessage(pipe.get(), encodeRequest(request)))
-        return failure;
-    std::vector<uint8_t> bytes;
-    if (!readMessage(pipe.get(), bytes))
-        return failure;
-    try {
-        return decodeResponse(bytes.data(), bytes.size());
-    } catch (...) {
-        return failure;
-    }
+    return exchangeBrokerRequest(pipe.get(), request);
 }
 ModeInfo queryMode() {
     Request request;
