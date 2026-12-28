@@ -73,6 +73,10 @@ Run the following commands from the repository root on Windows with PowerShell 7
 
 ## Commits and Pull Requests
 
+On Windows x64 with Git for Windows and PowerShell 7.2 or later, run `pwsh -NoProfile -File scripts/install-secret-scan.ps1` once per clone and again after scanner or rule changes. It verifies the Gitleaks 8.30.1 Windows x64 ZIP against a pinned SHA-256 and installs the scanner, rules and pre-commit hook in the local Git hooks directory. Existing unrelated hooks and custom hook paths are left intact. Use `-Archive <path-to-zip>` for an offline installation.
+
+Run `pwsh -NoProfile -File tests/secret-scan.ps1` to test with generated credentials in a disposable repository under `build/`. It accepts the same optional archive. Run `git hook run pre-commit` to check staged changes manually. Review blocked paths or findings before committing. These checks cover staged changes only and may miss secrets, especially in binary files.
+
 所有 Git 提交说明的标题和正文均须使用中文。标题应简明扼要，以动词开头，例如“更新本地开发环境说明”。每次提交聚焦一项改动。
 
 In each pull request, explain the change and its purpose, link related issues, and report verification results. Include before-and-after screenshots for visible interface changes.

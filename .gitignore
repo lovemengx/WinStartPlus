@@ -3,3 +3,20 @@
 *.user
 .vs/
 /模型测试/
+
+# 本地凭据和密钥
+*.dpapi
+*.key
+*.pem
+*.pfx
+*.p12
+*.ppk
+.env
+.env.*
+!.env.example
+secrets.json
+credentials.json
+
+# 用户布局和管理员策略
+layout.json
+policy.bin

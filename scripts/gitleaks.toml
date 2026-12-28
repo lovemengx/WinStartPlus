@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "wsp-plaintext-credentials"
+description = "疑似明文密码或访问令牌"
+regex = '''(?i)\b(?:password|passwd|api[_-]?key|(?:gitee[_-]?|github[_-]?|access[_-]?)?token|client[_-]?secret)["']?\s*[:=]\s*["']?([a-z0-9_+/@.!=:-]{8,})'''
+secretGroup = 1

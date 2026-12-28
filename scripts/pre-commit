@@ -1,0 +1,18 @@
+#!/bin/bash
+# WinStartPlus secret scan
+set -eo pipefail
+tools="$(dirname "$0")/wsp-scan"
+shopt -s nocasematch
+git diff --cached --no-renames --name-only --diff-filter=AMT -z -- |
+while IFS= read -r -d '' path; do
+    case "${path##*/}" in
+        .env.example) ;;
+        *.dpapi|*.key|*.pem|*.pfx|*.p12|*.ppk|.env|.env.*|secrets.json|credentials.json|layout.json|policy.bin)
+            printf '拒绝提交敏感文件 %q\n' "$path" >&2
+            exit 1 ;;
+    esac
+done
+if ! "$tools/gitleaks.exe" git --staged --pre-commit --redact=100 --no-banner --verbose --config "$tools/gitleaks.toml" .; then
+    echo '敏感信息检查未通过，请检查暂存区或重新安装扫描器。' >&2
+    exit 1
+fi
