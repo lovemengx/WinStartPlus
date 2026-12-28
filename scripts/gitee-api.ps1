@@ -27,7 +27,9 @@ function Invoke-GiteeApi([securestring]$Secret, [string]$Path, [System.Net.Http.
     $handler.AllowAutoRedirect = $false
     $client = [Net.Http.HttpClient]::new($handler)
     $client.Timeout = [TimeSpan]::FromSeconds(90)
-    $url = "https://gitee.com/api/v5/repos/$repository$Path"
+    $url = if ($Path -eq '/user/repos') {
+        'https://gitee.com/api/v5/user/repos?q=WinStartPlus&per_page=1'
+    } else { "https://gitee.com/api/v5/repos/$repository$Path" }
     try {
         $client.DefaultRequestHeaders.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new(
             'token', [Net.NetworkCredential]::new('', $Secret).Password.Trim())
@@ -47,6 +49,8 @@ function Invoke-GiteeApi([securestring]$Secret, [string]$Path, [System.Net.Http.
 }
 
 function Test-GiteeCredential([securestring]$Secret) {
+    # 公开仓库的 permission 表示账户角色。另用需要 projects 的只读接口检查令牌范围。
+    $null = Invoke-GiteeApi $Secret '/user/repos'
     $repo = Invoke-GiteeApi $Secret ''
     if ($repo.full_name -ne $repository) { throw '仓库不匹配。' }
     if (!$repo.permission.push -and !$repo.permission.admin) {

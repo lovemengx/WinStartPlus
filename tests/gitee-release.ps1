@@ -24,11 +24,16 @@ $commit = '1' * 40
 $source = @{id=42; tag_name=$Tag; name="测试 $Tag"; body="说明 + &"; prerelease=$true; assets=@()}
 $hashes = @{'WinStartPlus.exe'='ABCD'}
 $files = @{'WinStartPlus.exe'=[byte[]](1,2,3)}
-$state = @{release=$null; creates=0; uploads=0; hash='ABCD'; interrupt=$true}
+$state = @{release=$null; creates=0; uploads=0; hash='ABCD'; interrupt=$true; projects=$false}
 function Get-PublicHash { $state.hash }
 function Invoke-WebRequest { @{Content=$Tag} }
 function Invoke-RestMethod { $state.release }
 function Invoke-GiteeApi($Secret, $Path, $Content) {
+    if ($Path -eq '/user/repos') {
+        if (!$state.projects) { throw '缺少 projects 权限' }
+        return @()
+    }
+    if (!$Path) { return @{full_name=$repository; permission=@{push=$true}} }
     if ($Path -eq "/releases/tags/$Tag" -and !$Content) { return $state.release }
     $body = $Content.ReadAsStringAsync().GetAwaiter().GetResult()
     if ($Path -eq '/releases') {
@@ -44,6 +49,10 @@ function Invoke-GiteeApi($Secret, $Path, $Content) {
     $state.release.assets = @(@{name='WinStartPlus.exe'; browser_download_url="$gitee/releases/download/$Tag/WinStartPlus.exe"},
         @{name="$Tag.zip"; browser_download_url="$gitee/archive/refs/tags/$Tag.zip"})
 }
+try { Test-GiteeCredential $secret; throw '未拒绝权限不足的令牌' }
+catch { if ($_.Exception.Message -ne '缺少 projects 权限') { throw } }
+$state.projects = $true
+Test-GiteeCredential $secret
 $Publish = $false
 $null = Sync-GiteeRelease
 Assert-Condition (!$state.creates -and !$state.uploads)
