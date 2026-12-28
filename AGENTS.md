@@ -64,6 +64,13 @@ Publish a matching [Gitee release](https://gitee.com/lovemengx/WinStartPlus/rele
 
 After publishing, verify that the README on GitHub matches the release and that its download link works. Check both public release pages, download each uploaded asset from both platforms and compare its SHA-256 with the original file. Report any missing or mismatched release or asset and mark the release incomplete until both platforms match.
 
+Run the following commands from the repository root on Windows with PowerShell 7.2 or later. The publishing account needs Gitee write access to `lovemengx/WinStartPlus` and a private token with the `projects` scope.
+
+- Run `pwsh -NoProfile -STA -File scripts/set-gitee-token.ps1` on the interactive desktop to configure or rotate the token. Enter it only in the masked local dialog. The script checks access before replacing the current user's DPAPI-encrypted file at `%LOCALAPPDATA%\WinStartPlus-Release\gitee.dpapi`. Processes running as that Windows user can decrypt it. Revoke unused tokens on Gitee.
+- Run `pwsh -NoProfile -File scripts/set-gitee-token.ps1 -Check` to verify decryption and repository permissions. Run `pwsh -NoProfile -File tests/gitee-release.ps1` for offline tests with disposable data.
+- After publishing GitHub and syncing its tag, set `$tag = 'v0.5.28'` to the intended version. Run `pwsh -NoProfile -File scripts/publish-gitee.ps1 -Tag $tag` for a read-only check. Keep the original GitHub assets under `dist/` or supply `-AssetDirectory` with their directory.
+- For an authorized release run `pwsh -NoProfile -File scripts/publish-gitee.ps1 -Tag $tag -Publish`. It creates a matching Gitee release when missing and uploads only missing assets. Rerun after an interruption. Conflicting metadata or files require review. Treat any failure as incomplete.
+
 ## Commits and Pull Requests
 
 所有 Git 提交说明的标题和正文均须使用中文。标题应简明扼要，以动词开头，例如“更新本地开发环境说明”。每次提交聚焦一项改动。
