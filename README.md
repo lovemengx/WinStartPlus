@@ -6,9 +6,9 @@ WinStartPlus 是一款轻量的 Windows 11 开始菜单增强工具。**基础�
 
 每天都用的编辑器、终端和调试工具，可以放在一起，按位置单击启动。经常需要管理员权限的工具，只需设置一次启动偏好。偶尔用到的软件，按 Win 键后直接输入名称，照常用 Windows 搜索。
 
-**[下载 WinStartPlus v0.5.28](https://github.com/lovemengx/WinStartPlus/releases/download/v0.5.28/WinStartPlus.exe)** · [查看所有版本和校验值](https://github.com/lovemengx/WinStartPlus/releases) · [设计理念与核心优势](#design) · [运行演示](#demo) · [管理员增强模式](#admin-mode) · [MIT 许可证](LICENSE)
+**[下载 WinStartPlus v0.5.29](https://github.com/lovemengx/WinStartPlus/releases/download/v0.5.29/WinStartPlus.exe)** · [查看所有版本和校验值](https://github.com/lovemengx/WinStartPlus/releases) · [设计理念与核心优势](#design) · [运行演示](#demo) · [管理员增强模式](#admin-mode) · [MIT 许可证](LICENSE)
 
-适用于 Windows 11 x64 新版开始菜单。v0.5.28 是预览版，EXE 未使用代码签名证书签名。程序依赖 Windows 内部的 XAML 控件，系统更新、显示缩放和多屏环境可能影响兼容性。
+适用于 Windows 11 x64 新版开始菜单。v0.5.29 是预览版，EXE 未使用代码签名证书签名。程序依赖 Windows 内部的 XAML 控件，系统更新、显示缩放和多屏环境可能影响兼容性。
 
 <a id="design"></a>
 
@@ -20,7 +20,7 @@ WinStartPlus 是一款轻量的 Windows 11 开始菜单增强工具。**基础�
 
 ### 轻量，从下载到日常使用
 
-- **一个文件就能开始。** WinStartPlus 使用原生 C++ 开发，v0.5.28 的下载文件约 1.46 MB。界面组件随 EXE 一起分发，运行时自动释放到当前用户目录，无需另装 Visual C++ 运行库。
+- **一个文件就能开始。** WinStartPlus 使用原生 C++ 开发，v0.5.29 的下载文件约 1.46 MB。界面组件随 EXE 一起分发，运行时自动释放到当前用户目录，无需另装 Visual C++ 运行库。
 - **日常使用无需管理员权限。** 用普通账户即可整理和启动应用。是否登录时自动运行由你决定，也可以只在需要时打开。
 - **无需注册，离线可用。** 分组、布局和启动偏好保存在本机。断网时仍能整理和启动本地应用。联网检查更新时，程序不会上传本地布局或应用列表。
 
@@ -69,11 +69,11 @@ WinStartPlus 在 Windows 原有的开始菜单中调整固定区的显示方式�
 
 *Windows 11 实机录制，账户名已替换为 User。磁贴右下角的盾牌表示默认请求管理员权限，当前源码还会根据窗口数量将底部短线变为短线加圆点或三个圆点。*
 
-## 本次更新 · v0.5.28
+## 本次更新 · v0.5.29
 
-- 固定区和文件夹中的运行标记现在能区分窗口数量。一个窗口显示横线，两个显示短横线加一个圆点，三个及以上显示三个等距圆点。最小化窗口也计入。
-- 修复普通 PowerShell 和不同版本 ESP-IDF 等快捷方式共用同一程序时，多个图标同时误显示运行标记的问题。
-- 右键“切换至正在运行”与运行标记使用相同的识别规则。无法可靠区分窗口归属时，不再把同一窗口分给多个快捷方式。
+- 修复已开启管理员增强后，右键选择“切换至正在运行”跨屏移动管理员窗口时，偶尔仍弹出 UAC 的问题。代理服务保留通信管道，连接短暂繁忙时会有限重试。
+- 修复只有一个管理员窗口时，窗口已移到目标屏幕，焦点却留在开始菜单并误报“无法移动该管理员窗口”的问题。
+- 移动请求发出后，如果无法确认执行结果，托盘会提示检查窗口所在屏幕，避免重复发起移动或授权请求。
 
 ## 第一次使用
 
@@ -243,6 +243,8 @@ Windows 负责维护固定项和文件夹成员。WinStartPlus 在原生固定�
 ```
 
 构建产物放在 build 和 dist 目录。设备不需要另装 Visual C++ 运行库。预览版未进行代码签名。
+
+参与开发时，可在仓库根目录运行 `pwsh -NoProfile -File scripts/install-secret-scan.ps1` 安装本地提交前扫描。首次安装会下载并校验 Gitleaks，后续提交在本机检查暂存区。离线安装、测试及双平台发布步骤见 [AGENTS.md](AGENTS.md)。
 
 `.\build.ps1 -Test` 覆盖布局、配置读写、DLL 缓存清理、隔离的登录启动项、离线更新及管理员协议、策略和脚本目标测试，不打开开始菜单。运行 `.\build.ps1 -Resources` 可检查关于窗口的链接按钮和资源占用是否稳定。真实 UAC、跨屏和升级回滚验证见[管理员权限测试计划](tests/admin-mode.md)。桌面测试会占用鼠标和键盘，更多验证步骤见[手动测试说明](tests/manual-checks.md)。
 
