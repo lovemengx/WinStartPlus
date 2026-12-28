@@ -166,7 +166,12 @@ static void testReplacement(const fs::path& file) {
         }
         assert(pending == (update.retiredImage() ? 1u : 0u));
     };
-    auto old = runCopy(file, L"--old");
+    // 让旧进程持续到提交检查完成，避免磁盘较慢时固定休眠提前结束。
+    auto eventName = L"Local\\WinStartPlus.ResourceTest." + std::to_wstring(GetCurrentProcessId());
+    HANDLE releaseOld = CreateEventW(nullptr, TRUE, FALSE, eventName.c_str());
+    assert(releaseOld && GetLastError() != ERROR_ALREADY_EXISTS);
+    ScopeExit closeEvent([&] { CloseHandle(releaseOld); });
+    auto old = runCopy(file, (L"--old " + eventName).c_str());
     ScopeExit close([&] { CloseHandle(old); });
     // 旧版迁移必须匹配登记的原始文件，校验失败不能生成备份或替换目标。
     assert(!update.apply(file, release, after, sha256("different installation")));
@@ -200,7 +205,10 @@ static void testReplacement(const fs::path& file) {
     assert(WaitForSingleObject(old, 0) == WAIT_TIMEOUT);
     assert(!fs::exists(update.backupPath()) && contents(file) == after);
     checkFolder();
+    assert(SetEvent(releaseOld));
     assert(WaitForSingleObject(old, 10000) == WAIT_OBJECT_0);
+    DWORD oldResult{};
+    assert(GetExitCodeProcess(old, &oldResult) && oldResult == 0);
     if (auto handle = update.takeRetiredImage()) {
         FILE_DISPOSITION_INFO remove{TRUE};
         assert(SetFileInformationByHandle(handle, FileDispositionInfo, &remove, sizeof(remove)));
@@ -228,9 +236,13 @@ static void testReplacement(const fs::path& file) {
 }
 
 int main(int argc, char** argv) {
-    if (argc == 2 && std::string_view(argv[1]) == "--old") {
-        Sleep(4000);
-        return 0;
+    if (argc == 3 && std::string_view(argv[1]) == "--old") {
+        HANDLE done = OpenEventA(SYNCHRONIZE, FALSE, argv[2]);
+        if (!done)
+            return 1;
+        auto result = WaitForSingleObject(done, 60000);
+        CloseHandle(done);
+        return result == WAIT_OBJECT_0 ? 0 : 1;
     }
     if (argc == 2 && std::string_view(argv[1]) == "--new") {
         auto dir = executable().parent_path();
