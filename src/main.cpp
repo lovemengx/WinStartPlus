@@ -1,4 +1,5 @@
 #include "platform/startup.h"
+#include "platform/catalog.h"
 #include "platform/cleanup.h"
 #include "platform/shortcuts.h"
 #include "platform/start-menu.h"
@@ -416,6 +417,13 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             return FALSE;
         }
     }
+    case notifyCatalog:
+        if (host && w == host && HWND(l) == GetForegroundWindow()) {
+            DWORD owner{};
+            if (GetWindowThreadProcessId(HWND(l), &owner) && owner == host)
+                return plusmenu::catalog::start(host);
+        }
+        return 0;
     case notifyAdminTile: {
         try {
             auto key = tileRequest.receive(host);
