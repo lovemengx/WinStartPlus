@@ -305,9 +305,11 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
             cells.clear();
             surface.Children().Clear();
         }
+        // 同一帧连续刷新时，ActualHeight 可能尚未扣除刚设置的下边距。
+        if (!reserved || h != s.main.ActualHeight() || w != s.main.ActualWidth())
+            space = upper.ActualHeight() + reserved;
         w = s.main.ActualWidth();
         h = s.main.ActualHeight();
-        space = upper.ActualHeight() + reserved;
         auto bottom = std::max(64., h - origin(s.footer, s.main).Y);
         int rowCount = int(visible.size() + columns() - 1) / columns();
         double cap = std::min(360., std::floor(space * .4));
@@ -528,23 +530,39 @@ void Session::placeApp(Key key, LocalApp app, ImageSource source, DropTarget des
         shelf->added = true;
     } else if (!state.localApps.contains(key))
         return;
+    const bool reuse = !dirty && dest.kind == DropKind::Insert && !state.groups[dest.group].collapsed;
+    const auto& items = state.groups[dest.group].items;
+    const bool reorderOnly = !adding && reuse && std::ranges::find(items, key) != items.end();
     if (dest.kind == DropKind::NewGroup) {
         state.split(key, dest.group);
         pendingEdit = int(dest.group);
     } else
         state.move(key, dest.group, dest.gap);
-    bool reuse = !dirty && gesture.expanded < 0 && dest.kind == DropKind::Insert;
     saveState();
     // 在现有行追加一个格子时，只替换行尾热区并定位这一组。
     // 换行、折叠和分组结构变化仍走常规路径。
-    if (adding && reuse && !dragSurface && !zonesEnabled && dest.group < state.groupCount() &&
+    if ((adding || reorderOnly) && reuse && !dragSurface && !zonesEnabled && dest.group < state.groupCount() &&
         rows.size() == state.groups.size() && columns == state.columnsForList(int(menuWidth())) &&
-        list.Items().Size() == ids.size() && dragGroup < 0 &&
-        std::ranges::none_of(state.groups, [](auto& group) { return group.collapsed; })) {
+        list.Items().Size() == ids.size() && dragGroup < 0 && plan.starts.size() == state.groups.size()) {
         const auto& group = state.groups[dest.group];
         const auto last = group.items.size() - 1;
-        if (last % columns && plan.starts.size() == state.groups.size()) {
-            int y = plan.starts[dest.group];
+        int y = plan.starts[dest.group];
+        auto positionGroup = [&] {
+            for (size_t j = 0; j <= last; ++j) {
+                auto rect = state.tileSlot(y, int(j), columns);
+                slots[group.items[j]] = {float(rect.left), float(rect.top)};
+            }
+            drawShortcuts(true);
+            if (reorderOnly || dest.gap < last)
+                position();
+            dirty = false;
+        };
+        // 组内排序不改变热区和其他组的位置，也不改变候选列表。
+        if (reorderOnly) {
+            positionGroup();
+            return;
+        }
+        if (last % columns) {
             auto slot = state.tileSlot(y, int(last), columns);
             auto children = overlay.Children();
             for (unsigned i = children.Size(); i > 0; --i) {
@@ -559,21 +577,15 @@ void Session::placeApp(Key key, LocalApp app, ImageSource source, DropTarget des
                          last + 1);
                 dropZone(right, slot.top, int(menuWidth()) + 24 - right, state.row(), dest.group, last + 1,
                          true);
-                for (size_t j = 0; j <= last; ++j) {
-                    auto rect = state.tileSlot(y, int(j), columns);
-                    slots[group.items[j]] = {float(rect.left), float(rect.top)};
-                }
-                drawShortcuts(true);
-                if (dest.gap < last)
-                    position();
-                dirty = false;
+                positionGroup();
                 refreshShelf();
                 return;
             }
         }
     }
     layout(reuse);
-    refreshShelf();
+    if (adding)
+        refreshShelf();
 }
 } // namespace plusmenu::ui
 namespace plusmenu::ui {
@@ -631,7 +643,7 @@ void Session::wirePointer(const FE& source, Key key, LocalApp app, Image icon) {
     source.PointerCanceled(cancel);
     source.PointerCaptureLost(cancel);
 }
-void Session::movePointer(Point p) {
+void Session::movePointer(Point p, bool onTimer) {
     auto& g = gesture;
     g.last = p;
     if (!g.ghost) {
@@ -670,19 +682,20 @@ void Session::movePointer(Point p) {
         shelf->newHint.Visibility(inNew ? Visibility::Visible : Visibility::Collapsed);
     if (!inNew && (!within(view, main, p) || x < 0 || x > menuWidth() + 16)) {
         g.hover = -1;
+        g.scroll = {};
         reorder.stopMotion();
         return;
     }
     int edge = 0;
     if (!inNew) {
         auto top = origin(view, main).Y;
-        double dy = p.Y < top + 19 ? -14 : p.Y > top + view.ActualHeight() - 19 ? 14 : 0;
-        // 横穿边缘时不得滚动；停留后才允许更改命中坐标。
-        edge = dy < 0 ? -2 : dy > 0 ? -3 : 0;
-        if (edge && g.hover == edge && GetTickCount64() - g.since >= 250)
-            view.ChangeView(nullptr,
-                            box_value(std::clamp(view.VerticalOffset() + dy, 0., view.ScrollableHeight()))
-                                .as<Windows::Foundation::IReference<double>>(),
+        edge = p.Y < top + 19 ? -1 : p.Y > top + view.ActualHeight() - 19 ? 1 : 0;
+    }
+    // 只有时钟回调推进滚动。鼠标移动和松手只更新方向及落点。
+    if (int dy = g.scroll.advance(edge, GetTickCount64(), onTimer)) {
+        const auto offset = std::clamp(view.VerticalOffset() + dy, 0., view.ScrollableHeight());
+        if (offset != view.VerticalOffset())
+            view.ChangeView(nullptr, box_value(offset).as<Windows::Foundation::IReference<double>>(),
                             nullptr, true);
     }
     auto hit =
@@ -694,7 +707,7 @@ void Session::movePointer(Point p) {
     }
     bool insert = hit.kind == DropKind::Insert;
     int group = insert ? int(hit.group) : -1;
-    int hover = edge ? edge : group;
+    int hover = edge ? -1 : group;
     if (hover != g.hover) {
         g.since = GetTickCount64();
         g.hover = hover;

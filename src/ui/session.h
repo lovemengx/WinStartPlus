@@ -1,5 +1,6 @@
 #pragma once
 #include "../core/pin-sync.h"
+#include "../core/drag-scroll.h"
 #include "../core/window-dots.h"
 #include "folder-previews.h"
 #include "../storage/layout-writer.h"
@@ -56,6 +57,7 @@ class Session : public std::enable_shared_from_this<Session> {
         Image ghost{nullptr};
         int hover = -1, expanded = -1;
         ULONGLONG since{};
+        DragScroll scroll;
     } gesture;
     bool catalogChanged = false;
     void showShelf();
@@ -64,7 +66,7 @@ class Session : public std::enable_shared_from_this<Session> {
     void shelfTick(bool visible);
     void drawShortcuts(bool reuse);
     void wirePointer(const FE& source, Key key, LocalApp app, Image icon);
-    void movePointer(Point p);
+    void movePointer(Point p, bool onTimer = false);
     void finishPointer(bool commit);
     void placeApp(Key key, LocalApp app, ImageSource source, DropTarget dest);
     void launchShortcut(Key key);

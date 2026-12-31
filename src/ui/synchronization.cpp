@@ -56,7 +56,12 @@ void Session::update() {
         if (!gesture.owner.IsLoaded() || (GetAsyncKeyState(VK_ESCAPE) & 0x8000))
             finishPointer(false);
         else {
-            movePointer(gesture.last);
+            if (gesture.ghost && gesture.scroll.direction) {
+                if (timer.Interval() != std::chrono::milliseconds(16))
+                    timer.Interval(std::chrono::milliseconds(16));
+                warmupTicks = 2;
+            }
+            movePointer(gesture.last, true);
             return;
         }
     }

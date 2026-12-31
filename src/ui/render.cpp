@@ -13,7 +13,6 @@ void Session::layout(bool localPlacement) {
     bool reuse = localPlacement && !afterResize && !afterDrop &&
                  columns == state.columnsForList(int(menuWidth())) && tileTheme == main.ActualTheme() &&
                  list.Items().Size() == ids.size() &&
-                 std::ranges::none_of(state.groups, [](auto& g) { return g.collapsed; }) &&
                  std::ranges::all_of(ids, [&](auto& key) { return offsets.contains(key); });
     if (!reuse) {
         ++generation;

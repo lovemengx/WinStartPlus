@@ -1,6 +1,7 @@
 #include <windows.h>
 #undef GetCurrentTime
 #include "../../src/core/grid.h"
+#include "../../src/core/drag-scroll.h"
 #include "../../src/storage/layout-writer.h"
 #include "../../src/core/app-menu.h"
 #include <cassert>
@@ -8,6 +9,27 @@
 #include <cstdio>
 using namespace plusmenu;
 int main() {
+    // 相同停留时间的滚动距离不受鼠标事件频率影响，换向和离开后重新计时。
+    for (int interval : {1, 7, 30, 2000}) {
+        DragScroll scroll;
+        int distance = 0;
+        for (int ms = 0; ms <= 1264; ++ms) {
+            if (ms % interval == 0)
+                assert(scroll.advance(1, ms, false) == 0);
+            if (ms % 16 == 0)
+                distance += scroll.advance(1, ms, true);
+            if (ms <= 250)
+                assert(distance == 0);
+        }
+        assert(distance == 253);
+        assert(scroll.advance(-1, 1265, false) == 0);
+        assert(scroll.advance(-1, 1515, true) == 0);
+        assert(scroll.advance(-1, 1531, true) == -4);
+        assert(scroll.advance(-1, 2200, true) == -12);
+        assert(scroll.advance(0, 2201, false) == 0);
+        assert(scroll.advance(-1, 2202, true) == 0);
+        assert(scroll.advance(-1, 2400, true) == 0);
+    }
     winrt::init_apartment();
     auto dir = fs::path(L"build") / newLocalKey().substr(6);
     fs::create_directory(dir);
