@@ -3,19 +3,27 @@
 namespace plusmenu::ui {
 
 // 清理旧的视图引用，再按同一份网格坐标建立标题、磁贴和拖放热区。
-void Session::layout() {
+void Session::layout(bool localPlacement) {
     const bool afterResize = resizingSurface;
     resizingSurface = false;
     const bool afterDrop = transition.released != 0 || reorderPending;
     reorder.stopMotion();
     clearDragSurface();
-    ++generation;
-    folders.clearPreviews();
-    tileHovers.clear();
-    marks.clear();
-    appClicks.clear();
-    cells.restore();
-    offsets.clear();
+    // 本地插入和移动不更换原生容器。保留其图像、事件订阅和运行状态。
+    bool reuse = localPlacement && !afterResize && !afterDrop &&
+                 columns == state.columnsForList(int(menuWidth())) && tileTheme == main.ActualTheme() &&
+                 list.Items().Size() == ids.size() &&
+                 std::ranges::none_of(state.groups, [](auto& g) { return g.collapsed; }) &&
+                 std::ranges::all_of(ids, [&](auto& key) { return offsets.contains(key); });
+    if (!reuse) {
+        ++generation;
+        folders.clearPreviews();
+        tileHovers.clear();
+        marks.clear();
+        appClicks.clear();
+        cells.restore();
+        offsets.clear();
+    }
     slots.clear();
     plan = {};
     closeEditor(true);
@@ -126,7 +134,7 @@ void Session::layout() {
         cells.put(e, FE::MinHeightProperty(), box_value(double(height)));
         cells.put(e, FE::MaxHeightProperty(), box_value(double(height)));
     }
-    for (unsigned i = 0; i < ids.size(); ++i) {
+    for (unsigned i = 0; i < (reuse ? 0 : ids.size()); ++i) {
         auto c = list.ContainerFromIndex(i).try_as<FE>();
         if (!c)
             continue;
@@ -150,10 +158,10 @@ void Session::layout() {
         offsets.emplace(ids[i], delta);
     }
     if (!state.localApps.empty() || localHost)
-        drawShortcuts();
+        drawShortcuts(reuse);
     list.UpdateLayout();
     // Use the arranged bounds so theme-specific grid row heights do not offset the icon.
-    for (unsigned i = 0; i < ids.size(); ++i) {
+    for (unsigned i = 0; i < (reuse ? 0 : ids.size()); ++i) {
         auto item = list.ContainerFromIndex(i).try_as<FE>();
         if (!item || !offsets.contains(ids[i]))
             continue;

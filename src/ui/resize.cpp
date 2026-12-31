@@ -54,6 +54,10 @@ void Session::compactChrome(int width) {
 
 void Session::resize(Bounds b) {
     b = fitPanel(b, screen, state.tile());
+    // 内部导航页的推荐组件在窄宽度下可能终止宿主，外侧网格仍按用户尺寸裁剪。
+    if (b.width < 360)
+        if (auto page = find(main, L"StartFrame"); page && page.MinWidth() < 360)
+            dimensions.put(page, FE::MinWidthProperty(), box_value(360.));
     compactChrome(b.width);
     dimensions.w(animation, b.width);
     dimensions.h(animation, b.height);
@@ -101,13 +105,7 @@ void Session::resizeTiles(int width) {
                 }
         }
     }
-    if (cols != columns) {
-        columns = cols;
-        for (auto e : {FE(list), pinned, list.ItemsPanelRoot().try_as<FE>()}) {
-            cells.put(e, FE::MinHeightProperty(), box_value(double(resized.bottom)));
-            cells.put(e, FE::MaxHeightProperty(), box_value(double(resized.bottom)));
-        }
-    }
+    columns = cols;
 }
 
 void Session::dragEdge() {
@@ -178,7 +176,10 @@ void Session::addEdge(int mask) {
             s.resizeChanged = false;
         }
     });
-    edge.PointerReleased(release);
+    edge.PointerReleased(handler([release](Session& s, const Inspectable& sender, PointerRoutedEventArgs e) {
+        s.dragEdge();
+        release(sender, e);
+    }));
     edge.PointerCaptureLost(release);
     edge.PointerEntered(handler([mask](Session&, auto, auto) {
         auto cursorType = mask == 5 || mask == 10  ? CoreCursorType::SizeNorthwestSoutheast

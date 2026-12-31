@@ -85,13 +85,14 @@ void Session::beginDragSurface(bool snapshot) {
     dragSurface = Canvas();
     dragSurface.IsHitTestVisible(transition.fromFolder);
     const double extent = state.tile();
-    for (auto& [key, slot] : slots) {
-        auto it = std::find(ids.begin(), ids.end(), key);
-        if (it == ids.end() && !shortcutsByKey.contains(key))
+    auto local = state.localApps.begin();
+    for (size_t i = 0; i < ids.size() + state.localApps.size(); ++i) {
+        bool native = i < ids.size();
+        const auto& key = native ? ids[i] : (local++)->first;
+        if (!slots.contains(key) || (!native && !shortcutsByKey.contains(key)))
             continue;
-        if (!slots.contains(key))
-            continue;
-        FE cell = it == ids.end() ? FE(shortcutsByKey.at(key).root) : containers[size_t(it - ids.begin())];
+        const auto slot = slots.at(key);
+        FE cell = native ? containers[i] : FE(shortcutsByKey.at(key).root);
         Canvas tile;
         tile.Width(extent);
         tile.Height(extent);
@@ -141,8 +142,8 @@ void Session::beginDragSurface(bool snapshot) {
             Canvas::SetTop(badge, corner);
             tile.Children().Append(badge);
         }
-        Canvas::SetLeft(tile, slots.at(key).X);
-        Canvas::SetTop(tile, slots.at(key).Y);
+        Canvas::SetLeft(tile, slot.X);
+        Canvas::SetTop(tile, slot.Y);
         TranslateTransform offset;
         tile.RenderTransform(offset);
         dragOffsets.emplace(key, offset);
