@@ -59,6 +59,18 @@ static void testSharedTargets() {
     pins.erase(L"one");
     groupTargets(pins, read);
     assert(!pins.at(L"two").shared && find(L"two").size() == 6);
+
+    pins.clear();
+    const std::wstring explorer = LR"(C:\Windows\EXPLORER.EXE)";
+    pins[L"one"].path = explorer;
+    apps.record(explorer, {nullptr, 8});
+    groupTargets(pins, read);
+    assert(find(L"one").empty());
+    pins[L"plain"].path = explorer;
+    groupTargets(pins, read);
+    assert(find(L"plain").size() == 1 && find(L"one").empty());
+    apps.record(L"one", {nullptr, 9});
+    assert(find(L"one").size() == 1 && find(L"one")[0].pid == 9);
 }
 void testResize(const wchar_t* file) {
     const Bounds screen{0, 0, 1920, 1032}, original{137, 70, 800, 880};

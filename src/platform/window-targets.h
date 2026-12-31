@@ -70,6 +70,20 @@ template <class ReadArgs> void groupTargets(WindowTargets& pins, ReadArgs readAr
             paths[target.path].push_back(&pin);
     }
     for (auto& [path, group] : paths) {
+        // Explorer 复用同一进程打开不同目录。即使只有一个目录快捷方式，
+        // 也不能将其他目录窗口归给它，必须有明确的窗口标识。
+        const auto slash = path.find_last_of(L"\\/");
+        const auto file = path.c_str() + (slash == path.npos ? 0 : slash + 1);
+        if (!_wcsicmp(file, L"explorer.exe")) {
+            for (auto pin : group) {
+                auto& target = pin->second;
+                if (!target.args)
+                    target.args = readArgs(pin->first);
+                if (target.args && !target.args->empty())
+                    target.shared = target.ambiguous = true;
+            }
+            continue;
+        }
         if (group.size() < 2)
             continue;
         for (auto pin : group) {
