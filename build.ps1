@@ -1,4 +1,4 @@
-param([switch]$Probe,[switch]$Test,[switch]$Resources)
+param([switch]$Probe,[switch]$Test,[switch]$Resources,[switch]$Drawer)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $dev = $env:VSINSTALLDIR
@@ -24,6 +24,12 @@ $flags = '/nologo','/std:c++20','/permissive-','/O1','/MT','/EHsc','/utf-8','/W4
 function Invoke-Compiler {
     & cl.exe @flags @args
     if ($LASTEXITCODE) {throw "C++ build failed"}
+}
+if ($Drawer) {
+    Invoke-Compiler tests\core\dual-layout.cpp /Fe:build\dual-layout.exe windowsapp.lib ole32.lib
+    & .\build\dual-layout.exe
+    if ($LASTEXITCODE) { throw 'Dual layout tests failed' }
+    exit 0
 }
 if ($Probe) {
     Invoke-Compiler /LD tests\layout-probe.cpp /Fe:build\layout-snapshot.dll windowsapp.lib ole32.lib user32.lib /link /implib:build\layout-probe.lib
