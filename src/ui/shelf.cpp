@@ -530,7 +530,8 @@ void Session::placeApp(Key key, LocalApp app, ImageSource source, DropTarget des
         shelf->added = true;
     } else if (!state.localApps.contains(key))
         return;
-    const bool reuse = !dirty && dest.kind == DropKind::Insert && !state.groups[dest.group].collapsed;
+    const bool localPlacement = !dirty && dest.kind == DropKind::Insert;
+    const bool reuse = localPlacement && !state.groups[dest.group].collapsed;
     const auto& items = state.groups[dest.group].items;
     const bool reorderOnly = !adding && reuse && std::ranges::find(items, key) != items.end();
     if (dest.kind == DropKind::NewGroup) {
@@ -541,9 +542,10 @@ void Session::placeApp(Key key, LocalApp app, ImageSource source, DropTarget des
     saveState();
     // 在现有行追加一个格子时，只替换行尾热区并定位这一组。
     // 换行、折叠和分组结构变化仍走常规路径。
-    if ((adding || reorderOnly) && reuse && !dragSurface && !zonesEnabled && dest.group < state.groupCount() &&
-        rows.size() == state.groups.size() && columns == state.columnsForList(int(menuWidth())) &&
-        list.Items().Size() == ids.size() && dragGroup < 0 && plan.starts.size() == state.groups.size()) {
+    if ((adding || reorderOnly) && reuse && !dragSurface && !zonesEnabled &&
+        dest.group < state.groupCount() && rows.size() == state.groups.size() &&
+        columns == state.columnsForList(int(menuWidth())) && list.Items().Size() == ids.size() &&
+        dragGroup < 0 && plan.starts.size() == state.groups.size()) {
         const auto& group = state.groups[dest.group];
         const auto last = group.items.size() - 1;
         int y = plan.starts[dest.group];
@@ -583,7 +585,7 @@ void Session::placeApp(Key key, LocalApp app, ImageSource source, DropTarget des
             }
         }
     }
-    layout(reuse);
+    layout(localPlacement);
     if (adding)
         refreshShelf();
 }
@@ -695,8 +697,8 @@ void Session::movePointer(Point p, bool onTimer) {
     if (int dy = g.scroll.advance(edge, GetTickCount64(), onTimer)) {
         const auto offset = std::clamp(view.VerticalOffset() + dy, 0., view.ScrollableHeight());
         if (offset != view.VerticalOffset())
-            view.ChangeView(nullptr, box_value(offset).as<Windows::Foundation::IReference<double>>(),
-                            nullptr, true);
+            view.ChangeView(nullptr, box_value(offset).as<Windows::Foundation::IReference<double>>(), nullptr,
+                            true);
     }
     auto hit =
         inNew ? DropTarget{DropKind::NewGroup, state.groupCount()} : plan.hitTest(state, columns, x, y);
@@ -713,11 +715,12 @@ void Session::movePointer(Point p, bool onTimer) {
         g.hover = hover;
     }
     if (!edge && insert && state.groups[group].collapsed && GetTickCount64() - g.since >= 600) {
-        if (g.expanded >= 0)
+        const bool firstExpansion = g.expanded < 0;
+        if (!firstExpansion)
             state.groups[g.expanded].collapsed = true;
         g.expanded = group;
         state.groups[group].collapsed = false;
-        layout();
+        layout(firstExpansion && !dirty);
     }
     if (insert && !state.groups[group].collapsed) {
         previewMove(hit.group, hit.gap);
@@ -760,7 +763,8 @@ void Session::finishPointer(bool commit) {
         else if (within(scrollParent(panel), main, g.last) && x >= 0 && x <= menuWidth() + 16)
             dest = plan.hitTest(state, columns, x, y);
     }
-    if (g.expanded >= 0) {
+    // 在临时展开的组内松手时直接沿用当前布局，避免先折叠再展开。
+    if (g.expanded >= 0 && (dest.kind != DropKind::Insert || dest.group != size_t(g.expanded))) {
         state.groups[g.expanded].collapsed = true;
         dirty = true;
     }

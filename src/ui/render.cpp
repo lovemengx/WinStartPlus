@@ -25,6 +25,8 @@ void Session::layout(bool localPlacement) {
         cells.restore();
         offsets.clear();
     }
+    const bool keepTitles =
+        reuse && !editBox && rows.size() == state.groups.size() && editors.size() == state.groupCount();
     slots.clear();
     plan = {};
     closeEditor(true);
@@ -33,9 +35,20 @@ void Session::layout(bool localPlacement) {
         pendingEdit = -1;
         saveState();
     }
-    rows.clear();
-    editors.clear();
-    overlay.Children().Clear();
+    // 本地磁贴换行时标题和编辑器没有变化。保留已加载的控件，只重建拖放热区和分隔线。
+    if (keepTitles && rows.size() == state.groups.size()) {
+        rows.pop_back();
+        auto children = overlay.Children();
+        for (unsigned i = children.Size(); i > 0; --i) {
+            auto row = children.GetAt(i - 1).try_as<Grid>();
+            if (!row || std::ranges::find(rows, row) == rows.end())
+                children.RemoveAt(i - 1);
+        }
+    } else {
+        rows.clear();
+        editors.clear();
+        overlay.Children().Clear();
+    }
     zonesEnabled = false;
     auto wrap = list.ItemsPanelRoot().try_as<ItemsWrapGrid>();
     if (!wrap)
@@ -97,6 +110,8 @@ void Session::layout(bool localPlacement) {
             divider.Children().Append(hint);
             Canvas::SetTop(divider, y);
             overlay.Children().Append(divider);
+        } else if (idx < rows.size()) {
+            Canvas::SetTop(rows[idx], y);
         } else {
             heading(idx, y);
         }

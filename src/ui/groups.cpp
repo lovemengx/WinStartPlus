@@ -239,6 +239,7 @@ void Session::heading(size_t index, int y) {
         cmd.Text(name);
         cmd.Click(handler(fn));
         contextMenu.Items().Append(cmd);
+        return cmd;
     };
     if (!state.locked)
         addCommand(tr(L"重命名", L"Rename"), [index](Session& s, auto, auto) { s.pendingEdit = int(index); });
@@ -248,7 +249,7 @@ void Session::heading(size_t index, int y) {
         s.saveState();
     };
 
-    addCommand(group.collapsed ? tr(L"展开", L"Expand") : tr(L"折叠", L"Collapse"), collapse);
+    auto toggle = addCommand(tr(L"折叠", L"Collapse"), collapse);
     if (!state.locked) {
         auto deleteGroup = [index](Session& s, auto, auto) {
             if (s.dragGroup >= 0 || index >= s.state.groupCount())
@@ -359,23 +360,24 @@ void Session::heading(size_t index, int y) {
             }
         }));
     }
-    row.ContextRequested(
-        handler([contextMenu, b](Session& s, const Inspectable& sender, ContextRequestedEventArgs e) {
-            auto anchor = sender.as<Grid>();
-            e.Handled(true);
-            s.context.clear();
-            Windows::Foundation::Point pos{};
-            if (e.TryGetPosition(anchor, pos)) {
-                if (!s.editBox && pos.X > std::max(80., b.ActualWidth() + 12.) &&
-                    pos.X < anchor.ActualWidth() - 72) {
-                    s.showOptions(e);
-                    return;
-                }
-                if (e.TryGetPosition(s.main, pos))
-                    s.placeMenu(contextMenu, pos);
-            } else
-                contextMenu.ShowAt(anchor);
-        }));
+    row.ContextRequested(handler([contextMenu, b, toggle, index](Session& s, const Inspectable& sender,
+                                                                 ContextRequestedEventArgs e) {
+        toggle.Text(s.state.groups.at(index).collapsed ? tr(L"展开", L"Expand") : tr(L"折叠", L"Collapse"));
+        auto anchor = sender.as<Grid>();
+        e.Handled(true);
+        s.context.clear();
+        Windows::Foundation::Point pos{};
+        if (e.TryGetPosition(anchor, pos)) {
+            if (!s.editBox && pos.X > std::max(80., b.ActualWidth() + 12.) &&
+                pos.X < anchor.ActualWidth() - 72) {
+                s.showOptions(e);
+                return;
+            }
+            if (e.TryGetPosition(s.main, pos))
+                s.placeMenu(contextMenu, pos);
+        } else
+            contextMenu.ShowAt(anchor);
+    }));
     rows.push_back(row);
     overlay.Children().Append(row);
 }
