@@ -94,6 +94,8 @@ void Session::teardown() noexcept {
         removeChild(panel, localHost);
     });
     localHost = nullptr;
+    for (auto& [_, view] : shortcutsByKey)
+        view.nativeVisibility.restore();
     shortcutsByKey.clear();
     tryCleanup([&] { restoreClick(); });
     tryCleanup([&] { unwatchFolders(); });

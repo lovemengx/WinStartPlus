@@ -24,7 +24,7 @@ void Session::update() {
         return;
     if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000))
         commitSizes();
-    if (dirty || screen.width == 0)
+    if (dirty || screen.width == 0 || frame.XamlRoot().RasterizationScale() != dpi)
         locate();
     const double measure = state.measureWidth(screen.width);
     if (pinned.MinWidth() < measure) {
@@ -146,6 +146,13 @@ bool Session::synchronizePins() {
     if (!snapshot.collect(list, folderModels, state.folderOrder))
         return false;
     auto& [keys, realized, liveFolders] = snapshot;
+    if (keys != ids && !state.localApps.empty()) {
+        if (!drag.empty() || dragGroup >= 0 || gesture.owner)
+            return false;
+        for (auto const& popup : VisualTreeHelper::GetOpenPopupsForXamlRoot(list.XamlRoot()))
+            if (popup.IsOpen() && popup.Child().try_as<MenuFlyoutPresenter>())
+                return false;
+    }
     if (resizeGuard.defer(side != 0, GetTickCount64()) && keys != ids)
         return false;
     if (resizeGuard.until && !resizeGuard.defer(side != 0, GetTickCount64())) {

@@ -36,6 +36,7 @@ class Session : public std::enable_shared_from_this<Session> {
     struct Shelf;
     std::shared_ptr<Shelf> shelf;
     struct LocalView {
+        Changes nativeVisibility;
         Grid root;
         Image icon;
         TextBlock caption;

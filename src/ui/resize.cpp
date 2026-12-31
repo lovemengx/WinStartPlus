@@ -16,9 +16,17 @@ void Session::locate() {
     MONITORINFOEXW info{};
     info.cbSize = sizeof(info);
     GetMonitorInfoW(MonitorFromRect(&work, MONITOR_DEFAULTTOPRIMARY), &info);
-    dpi = std::max(0.5, frame.XamlRoot().RasterizationScale());
+    const auto scale = std::max(0.5, frame.XamlRoot().RasterizationScale());
+    if (scale != dpi) {
+        dpi = scale;
+        dirty = true;
+    }
     screen = {work.left, work.top, int((work.right - work.left) / dpi), int((work.bottom - work.top) / dpi)};
     if (device != info.szDevice) {
+        if (!device.empty() && !state.screens.contains(info.szDevice)) {
+            dimensions.restore();
+            compactChrome(380);
+        }
         device = info.szDevice;
         dirty = true;
     }

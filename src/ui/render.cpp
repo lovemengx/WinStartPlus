@@ -21,6 +21,8 @@ void Session::layout(bool localPlacement) {
         tileHovers.clear();
         marks.clear();
         appClicks.clear();
+        for (auto& [_, view] : shortcutsByKey)
+            view.nativeVisibility.restore();
         cells.restore();
         offsets.clear();
     }
@@ -101,7 +103,7 @@ void Session::layout(bool localPlacement) {
         }
         auto [bandTop, bandEnd] = state.creationBand(idx, y);
         if (bandEnd < y + header)
-            dropZone(x, y, width, header, idx, g.items.size());
+            dropZone(x, y, width, header, idx, SIZE_MAX);
         newGroupZone(x, bandTop, width, bandEnd - bandTop, idx);
 
         if (g.collapsed)
@@ -184,6 +186,8 @@ void Session::layout(bool localPlacement) {
         }
     }
     position();
+    if (shortcutsByKey.size() > state.localApps.size())
+        updateAliases();
     dirty = false;
     if (afterDrop || afterResize) {
         // New items can still play their native entrance at the flat list position.

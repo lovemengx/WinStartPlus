@@ -32,7 +32,7 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
     Changes margin;
     bool open = false, loading = true, error = false, added = false, inside = false;
     ULONGLONG closeAt{};
-    double w{}, h{}, space{}, reserved{};
+    double w{}, h{}, space{}, reserved{}, scale{};
     std::shared_ptr<std::atomic_bool> cancelled;
     struct Cell {
         Grid root;
@@ -290,6 +290,11 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
                     visible.push_back(a);
             }
         count.Text(std::to_wstring(total));
+        if (scale != s.dpi) {
+            scale = s.dpi;
+            cells.clear();
+            surface.Children().Clear();
+        }
         w = s.main.ActualWidth();
         h = s.main.ActualHeight();
         space = upper.ActualHeight() + reserved;
@@ -485,7 +490,7 @@ void Session::shelfTick(bool showing) {
     }
     if (!page->open || page->closing)
         return;
-    if (page->w != main.ActualWidth() || page->h != main.ActualHeight())
+    if (page->scale != dpi || page->w != main.ActualWidth() || page->h != main.ActualHeight())
         refreshShelf();
     if (page->closeAt) {
         if (page->inside || gesture.owner || page->search.FocusState() == FocusState::Keyboard)
@@ -497,7 +502,8 @@ void Session::shelfTick(bool showing) {
 void Session::placeApp(Key key, LocalApp app, ImageSource source, DropTarget dest) {
     if (state.locked || dest.kind == DropKind::Ignore || dest.group >= state.groups.size())
         return;
-    if (key.empty()) {
+    const bool adding = key.empty();
+    if (adding) {
         if (!shelf || !shelf->open)
             return;
         key = newLocalKey();
@@ -515,6 +521,42 @@ void Session::placeApp(Key key, LocalApp app, ImageSource source, DropTarget des
         state.move(key, dest.group, dest.gap);
     bool reuse = !dirty && gesture.expanded < 0 && dest.kind == DropKind::Insert;
     saveState();
+    // 在现有行追加一个格子时，只替换行尾热区并定位这一组。
+    // 换行、折叠和分组结构变化仍走常规路径。
+    if (adding && reuse && !dragSurface && !zonesEnabled && dest.group < state.groupCount() &&
+        rows.size() == state.groups.size() && columns == state.columnsForList(int(menuWidth())) &&
+        list.Items().Size() == ids.size() && dragGroup < 0 &&
+        std::ranges::none_of(state.groups, [](auto& group) { return group.collapsed; })) {
+        const auto& group = state.groups[dest.group];
+        const auto last = group.items.size() - 1;
+        if (last % columns && plan.starts.size() == state.groups.size()) {
+            int y = plan.starts[dest.group];
+            auto slot = state.tileSlot(y, int(last), columns);
+            auto children = overlay.Children();
+            for (unsigned i = children.Size(); i > 0; --i) {
+                auto blank = children.GetAt(i - 1).try_as<Border>();
+                if (!blank || blank.Name() != L"WinStartPlusBlank" || Canvas::GetTop(blank) != slot.top ||
+                    Canvas::GetLeft(blank) != slot.left)
+                    continue;
+                children.RemoveAt(i - 1);
+                int split = state.insertSplit(), right = slot.left + state.pitch();
+                dropZone(slot.left, slot.top, split, state.row(), dest.group, last);
+                dropZone(slot.left + split, slot.top, state.pitch() - split, state.row(), dest.group,
+                         last + 1);
+                dropZone(right, slot.top, int(menuWidth()) + 24 - right, state.row(), dest.group, last + 1,
+                         true);
+                for (size_t j = 0; j <= last; ++j) {
+                    auto rect = state.tileSlot(y, int(j), columns);
+                    slots[group.items[j]] = {float(rect.left), float(rect.top)};
+                }
+                drawShortcuts(true);
+                position();
+                dirty = false;
+                refreshShelf();
+                return;
+            }
+        }
+    }
     layout(reuse);
     refreshShelf();
 }

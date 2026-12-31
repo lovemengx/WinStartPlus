@@ -103,9 +103,12 @@ void Session::drawShortcuts(bool reuse) {
         c.icon.Height(state.iconSize());
         c.icon.Margin({0, double(state.iconTop()), 0, 0});
         int pixels = int(std::ceil(state.iconSize() * dpi));
-        if ((!c.pixels && !c.icon.Source()) || pixels > std::max(c.pixels, int(std::ceil(32 * dpi))))
+        if (!c.pixels && c.icon.Source())
+            c.pixels = int(std::ceil(32 * dpi));
+        if (pixels > c.pixels) {
             sharpen(weak_from_this(), make_weak(c.icon), c.target, 0, pixels);
-        c.pixels = pixels;
+            c.pixels = pixels;
+        }
         watchTileName(tile, false);
         paintMark(tile, c.target, k, false, tile);
     }
@@ -125,12 +128,21 @@ void Session::updateAliases() {
             Canvas::SetLeft(tile.root, goal.X);
             Canvas::SetTop(tile.root, goal.Y);
             auto image = find(cell, L"Logo").template try_as<Image>();
-            if (!cell.IsLoaded() || !image || !image.Source() || !image.ActualWidth())
+            bool ready = cell.IsLoaded() && image && image.Source() && image.ActualWidth() > 0;
+            if (ready) {
+                auto p = origin(cell, overlay);
+                ready = std::abs(p.X - goal.X) <= .5 && std::abs(p.Y - goal.Y) <= .5;
+            }
+            if (!ready) {
+                // 不让尚在原生网格位置的同一图标接收点击或透过本地图标显示。
+                if (tile.nativeVisibility.changes.empty()) {
+                    tile.nativeVisibility.put(cell, UIElement::OpacityProperty(), box_value(0.));
+                    tile.nativeVisibility.put(cell, UIElement::IsHitTestVisibleProperty(), box_value(false));
+                }
                 return false;
-            auto p = origin(cell, overlay);
-            if (std::abs(p.X - goal.X) > .5 || std::abs(p.Y - goal.Y) > .5)
-                return false;
+            }
         }
+        tile.nativeVisibility.restore();
         removeChild(localHost, tile.root);
         return true;
     });

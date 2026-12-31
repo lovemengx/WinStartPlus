@@ -54,7 +54,7 @@ void Session::dropZone(int x, int y, int w, int h, size_t g, size_t gap, bool bl
     zone.DragOver(handler([g, gap](Session& s, auto, DragEventArgs e) {
         if (!s.drag.empty() && s.dragGroup < 0) {
             hideMoveBadge(e);
-            s.previewMove(g, gap);
+            s.previewMove(g, gap == SIZE_MAX ? s.state.groups.at(g).items.size() : gap);
             e.AcceptedOperation(DataPackageOperation::Move);
             e.Handled(true);
         }
@@ -63,7 +63,7 @@ void Session::dropZone(int x, int y, int w, int h, size_t g, size_t gap, bool bl
     zone.Drop(handler([g, gap](Session& s, auto, DragEventArgs e) {
         if (s.dragGroup >= 0 || s.drag.empty())
             return;
-        s.state.move(s.drag, g, gap);
+        s.state.move(s.drag, g, gap == SIZE_MAX ? s.state.groups.at(g).items.size() : gap);
         e.AcceptedOperation(DataPackageOperation::Move);
         e.Handled(true);
         s.commitDrop();
