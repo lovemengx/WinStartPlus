@@ -18,16 +18,18 @@ fire_and_forget launchAdmin(HWND controller, Key key, bool inFolder) {
         GetWindowThreadProcessId(controller, &pid);
         auto client = TileRequest::send(pid, key);
         DWORD_PTR accepted{};
-        if (client && SendMessageTimeoutW(controller, notifyAdminTile, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK,
-                                          2000, &accepted) && accepted)
+        if (client &&
+            SendMessageTimeoutW(controller, notifyAdminTile, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000,
+                                &accepted) &&
+            accepted)
             co_return;
     } catch (...) {
     }
-    MessageBoxW(
-        nullptr,
-        tr(L"无法将管理员请求交给托盘程序。请确认 WinStartPlus 正在运行后重试。",
-           L"Could not hand the administrator request to the tray app. Make sure WinStartPlus is running and retry."),
-        L"WinStartPlus", MB_OK | MB_ICONWARNING);
+    MessageBoxW(nullptr,
+                tr(L"无法将管理员请求交给托盘程序。请确认 WinStartPlus 正在运行后重试。",
+                   L"Could not hand the administrator request to the tray app. Make sure WinStartPlus is "
+                   L"running and retry."),
+                L"WinStartPlus", MB_OK | MB_ICONWARNING);
 }
 
 // 复用同一枚矢量盾牌，原生磁贴和拖动预览按相同的尺寸绘制。
@@ -53,20 +55,7 @@ void Session::restoreClick() {
         grid.IsItemClickEnabled(true);
 }
 
-// GridViewItem 会先消费左键事件。在其内容层拦截单击，不拦截原生拖动或右键。
-void Session::watchAppClicks(const GridView& grid, const FE& cell) {
-    Key key(AutomationProperties::GetAutomationId(cell));
-    bool inFolder = grid != list;
-    if (key.size() <= 7 || !key.starts_with(L"tile-") || key[6] != L'~')
-        return;
-    auto content = find(cell, L"DroppedFlickerWorkaroundWrapper");
-    if (!content)
-        content = find(cell, L"Root");
-    if (!content)
-        return;
-    auto host = content.try_as<Grid>();
-    if (!host)
-        host = find(cell, L"Root").try_as<Grid>();
+void Session::paintMark(const Grid& host, const Key& key, const Key& layoutKey, bool inFolder, FE cell) {
     if (host) {
         auto& changes = inFolder ? folder : cells;
         RunningMark windowMark;
@@ -76,15 +65,14 @@ void Session::watchAppClicks(const GridView& grid, const FE& cell) {
         mark.HorizontalAlignment(HorizontalAlignment::Center);
         mark.VerticalAlignment(VerticalAlignment::Bottom);
         mark.Stretch(Stretch::None);
-        mark.Fill(SolidColorBrush(main.ActualTheme() == ElementTheme::Dark
-                                      ? Windows::UI::Colors::White()
-                                      : Windows::UI::Colors::Black()));
+        mark.Fill(SolidColorBrush(main.ActualTheme() == ElementTheme::Dark ? Windows::UI::Colors::White()
+                                                                           : Windows::UI::Colors::Black()));
         mark.Opacity(.52);
         mark.Visibility(Visibility::Collapsed);
         updateMark(key, windowMark);
         changes.append(host, mark);
         (inFolder ? folderMarks : marks).insert_or_assign(key, std::move(windowMark));
-        if (state.runAsAdmin.contains(key)) {
+        if (state.runAsAdmin.contains(layoutKey)) {
             auto badge = adminBadge();
             span(badge);
             badge.HorizontalAlignment(HorizontalAlignment::Right);
@@ -99,6 +87,22 @@ void Session::watchAppClicks(const GridView& grid, const FE& cell) {
             }
         }
     }
+}
+// GridViewItem 会先消费左键事件。在其内容层拦截单击，不拦截原生拖动或右键。
+void Session::watchAppClicks(const GridView& grid, const FE& cell) {
+    Key key(AutomationProperties::GetAutomationId(cell));
+    bool inFolder = grid != list;
+    if (key.size() <= 7 || !key.starts_with(L"tile-") || key[6] != L'~')
+        return;
+    auto content = find(cell, L"DroppedFlickerWorkaroundWrapper");
+    if (!content)
+        content = find(cell, L"Root");
+    if (!content)
+        return;
+    auto host = content.try_as<Grid>();
+    if (!host)
+        host = find(cell, L"Root").try_as<Grid>();
+    paintMark(host, key, key, inFolder, cell);
     if (!inFolder && !state.runAsAdmin.contains(key))
         return;
     auto press = content.PointerPressed(

@@ -133,6 +133,37 @@ static bool appCommands(const Windows::Foundation::Collections::IVector<MenuFlyo
     return true;
 }
 
+bool Session::decorateMenu(Windows::Foundation::Collections::IVector<MenuFlyoutItemBase> source,
+                           Key layoutKey, Key target, bool inFolder) {
+    ToggleMenuFlyoutItem option{nullptr};
+    if (target.starts_with(L"tile-") && target.size() > 7 && target[6] == L'~') {
+        option = ToggleMenuFlyoutItem();
+        option.Text(tr(L"默认以管理员身份运行", L"Always run as administrator"));
+        option.IsChecked(state.runAsAdmin.contains(layoutKey));
+        option.Click(handler([key = layoutKey](Session& s, const Inspectable& sender, auto) {
+            if (sender.as<ToggleMenuFlyoutItem>().IsChecked())
+                s.state.runAsAdmin.insert(key);
+            else
+                s.state.runAsAdmin.erase(key);
+            s.saveState();
+        }));
+    }
+    MenuFlyoutItem activate{nullptr};
+    if (auto it = running.find(target);
+        it != running.end() && std::ranges::any_of(it->second, &AppWindow::valid)) {
+        activate = MenuFlyoutItem();
+        activate.Text(tr(L"切换至正在运行", L"Switch to running window"));
+        FontIcon icon;
+        icon.Glyph(L"\uE8A7");
+        icon.FontSize(16);
+        activate.Icon(icon);
+        activate.Click(handler([key = target](Session& s, auto, auto) {
+            switchRunning(s.weak_from_this(), key, s.targets[key]);
+        }));
+    }
+
+    return appCommands(source, option, target, activate, controller, inFolder);
+}
 void Session::menuCommands() {
     if (context.empty() && !activeFolder)
         return;
@@ -145,33 +176,7 @@ void Session::menuCommands() {
         if (!source)
             continue;
         if (activeFolder || !Layout::isFolder(context)) {
-            ToggleMenuFlyoutItem option{nullptr};
-            if (context.starts_with(L"tile-") && context.size() > 7 && context[6] == L'~') {
-                option = ToggleMenuFlyoutItem();
-                option.Text(tr(L"默认以管理员身份运行", L"Always run as administrator"));
-                option.IsChecked(state.runAsAdmin.contains(context));
-                option.Click(handler([key = context](Session& s, const Inspectable& sender, auto) {
-                    if (sender.as<ToggleMenuFlyoutItem>().IsChecked())
-                        s.state.runAsAdmin.insert(key);
-                    else
-                        s.state.runAsAdmin.erase(key);
-                    s.saveState();
-                }));
-            }
-            MenuFlyoutItem activate{nullptr};
-            if (auto it = running.find(context);
-                it != running.end() && std::ranges::any_of(it->second, &AppWindow::valid)) {
-                activate = MenuFlyoutItem();
-                activate.Text(tr(L"切换至正在运行", L"Switch to running window"));
-                FontIcon icon;
-                icon.Glyph(L"\uE8A7");
-                icon.FontSize(16);
-                activate.Icon(icon);
-                activate.Click(handler([key = context](Session& s, auto, auto) {
-                    switchRunning(s.weak_from_this(), key, s.targets[key]);
-                }));
-            }
-            if (appCommands(source, option, context, activate, controller, bool(activeFolder))) {
+            if (decorateMenu(source, context, context, bool(activeFolder))) {
                 lastPopup = make_weak(presenter);
                 context.clear();
             }

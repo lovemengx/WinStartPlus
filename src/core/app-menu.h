@@ -31,6 +31,7 @@ inline Command identify(std::wstring_view text) {
         return {Taskbar, text};
     if (text == L"从“开始”屏幕取消固定" || text == L"从“开始”菜单取消固定" || text == L"从开始屏幕取消固定")
         return {Start, L"从“开始”屏幕取消固定"};
+    if(text==L"从开始菜单中移除"||text==L"Remove from Start menu")return {Start,text};
     if (text == L"Unpin from Start")
         return {Start, text};
     if (text == L"卸载" || text == L"卸载软件")

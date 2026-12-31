@@ -149,6 +149,8 @@ void Session::layout() {
         cells.put(c, UIElement::RenderTransformProperty(), delta);
         offsets.emplace(ids[i], delta);
     }
+    if (!state.localApps.empty() || localHost)
+        drawShortcuts();
     list.UpdateLayout();
     // Use the arranged bounds so theme-specific grid row heights do not offset the icon.
     for (unsigned i = 0; i < ids.size(); ++i) {

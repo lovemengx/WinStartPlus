@@ -371,7 +371,8 @@ void Session::heading(size_t index, int y) {
                     s.showOptions(e);
                     return;
                 }
-                contextMenu.ShowAt(anchor, pos);
+                if (e.TryGetPosition(s.main, pos))
+                    s.placeMenu(contextMenu, pos);
             } else
                 contextMenu.ShowAt(anchor);
         }));

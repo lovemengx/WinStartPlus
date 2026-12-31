@@ -52,10 +52,20 @@ void Session::update() {
     // 按下后拖出或取消时可能没有 Tapped，给已排队的松手事件留一帧。
     if (mutedGrid && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000) && std::exchange(releasePending, true))
         restoreClick();
+    if (gesture.owner) {
+        if (!gesture.owner.IsLoaded() || (GetAsyncKeyState(VK_ESCAPE) & 0x8000))
+            finishPointer(false);
+        else {
+            movePointer(gesture.last);
+            return;
+        }
+    }
     trackDrop();
     auto b = visible();
     auto anchor = origin(frame, nullptr);
     bool showing = anchor.Y < screen.height - 160 && anchor.Y >= -30;
+    if (shelf)
+        shelfTick(showing);
     phase = showing ? std::min(3, phase + 1) : 0;
     if (hoverCell && (!showing || !hoverCell.IsLoaded() || dragGroup >= 0 || !drag.empty()))
         hideTileName();
@@ -106,12 +116,18 @@ void Session::update() {
     if (!synchronizePins())
         return;
     checkFolder();
+    if (catalogChanged) {
+        catalogChanged = false;
+        refreshShelf();
+    }
     if (dirty || columns != state.columnsForList(int(menuWidth())) || tileTheme != main.ActualTheme())
         layout();
     else if (showing)
         position();
     if (showing && drag.empty() && dragGroup < 0 && !state.previewTile && !state.previewScale)
         refreshRunning();
+    if (!shortcutsByKey.empty())
+        updateAliases();
     if (pendingEdit >= 0 && showing && !dirty)
         editor(size_t(std::exchange(pendingEdit, -1)));
 }
@@ -134,7 +150,8 @@ bool Session::synchronizePins() {
         size_t expected = ids.size();
         if (ids.empty())
             for (const auto& group : state.groups)
-                expected += group.items.size();
+                expected += std::count_if(group.items.begin(), group.items.end(),
+                                          [&](auto& id) { return !state.localApps.contains(id); });
         if (!pinSync.confirmCount(expected, keys.size(), now))
             return false;
     }
@@ -149,6 +166,7 @@ bool Session::synchronizePins() {
     if (keys != ids) {
         ids = keys;
         bool changed = state.reconcile(ids);
+        catalogChanged = true;
         if (firstRun && !ids.empty()) {
             firstRun = false;
             changed |= state.createDefaultGroup(tr(L"默认分组", L"Default group"));

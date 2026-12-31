@@ -56,6 +56,8 @@ void Session::settleFolder() {
     indicate(-1, 0);
     // Newly realized GridViewItems do not inherit the old cells' opacity.
     // Hide their common parent, leaving the sibling Canvas and modal intact.
+    if (localHost)
+        dragVisibility.put(localHost, UIElement::OpacityProperty(), box_value(0.));
     dragVisibility.put(list, UIElement::OpacityProperty(), box_value(0.));
 }
 
@@ -83,11 +85,13 @@ void Session::beginDragSurface(bool snapshot) {
     dragSurface = Canvas();
     dragSurface.IsHitTestVisible(transition.fromFolder);
     const double extent = state.tile();
-    for (size_t i = 0; i < ids.size(); ++i) {
-        auto& key = ids[i];
+    for (auto& [key, slot] : slots) {
+        auto it = std::find(ids.begin(), ids.end(), key);
+        if (it == ids.end() && !shortcutsByKey.contains(key))
+            continue;
         if (!slots.contains(key))
             continue;
-        auto cell = containers[i];
+        FE cell = it == ids.end() ? FE(shortcutsByKey.at(key).root) : containers[size_t(it - ids.begin())];
         Canvas tile;
         tile.Width(extent);
         tile.Height(extent);
@@ -150,6 +154,8 @@ void Session::beginDragSurface(bool snapshot) {
         }
     }
     overlay.Children().InsertAt(0, dragSurface);
+    if (localHost)
+        dragVisibility.put(localHost, UIElement::OpacityProperty(), box_value(0.));
     dragVisibility.put(list, UIElement::OpacityProperty(), box_value(0.));
 }
 
@@ -161,6 +167,8 @@ void Session::toggleZones(bool on) {
         if (zonesEnabled && dragSurface && !transition.released && !resizingSurface) {
             reorderPending = true;
             dirty = true;
+            if (localHost)
+                dragVisibility.put(localHost, UIElement::OpacityProperty(), box_value(0.));
             dragVisibility.put(list, UIElement::OpacityProperty(), box_value(0.));
             timer.Interval(std::chrono::milliseconds(16));
         } else if (!transition.released && !reorderPending)
