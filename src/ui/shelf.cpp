@@ -312,11 +312,13 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
         frame.Margin({15, 0, 15, bottom + 4});
         frame.Height(height);
         create.Margin({20, 0, 20, bottom + height + 4});
-        margin.restore();
-        auto m = upper.Margin();
-        reserved = height + 30;
-        m.Bottom += reserved;
-        margin.put(upper, FE::MarginProperty(), box_value(m));
+        if (reserved != height + 30) {
+            margin.restore();
+            auto m = upper.Margin();
+            reserved = height + 30;
+            m.Bottom += reserved;
+            margin.put(upper, FE::MarginProperty(), box_value(m));
+        }
         const bool dark = s.main.ActualTheme() == ElementTheme::Dark;
         frame.Background(SolidColorBrush(dark ? Windows::UI::Color{255, 48, 48, 48}
                                               : Windows::UI::Color{255, 243, 243, 243}));
@@ -374,7 +376,8 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
                                   80) -
                                   1) *
                   cols;
-        int end = std::min(int(visible.size()), top + cols * 7);
+        // 360 DIP 抽屉最多显示四行，滚动时上下各预留一行。
+        int end = std::min(int(visible.size()), top + cols * (top ? 6 : 5));
         std::set<Key, Ordinal> keep;
         for (int i = top; i < end; ++i) {
             auto app = visible[i];
@@ -550,7 +553,8 @@ void Session::placeApp(Key key, LocalApp app, ImageSource source, DropTarget des
                     slots[group.items[j]] = {float(rect.left), float(rect.top)};
                 }
                 drawShortcuts(true);
-                position();
+                if (dest.gap < last)
+                    position();
                 dirty = false;
                 refreshShelf();
                 return;

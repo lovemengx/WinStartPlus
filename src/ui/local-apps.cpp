@@ -81,6 +81,13 @@ void Session::drawShortcuts(bool reuse) {
             localHost.Children().Append(tile);
         }
         auto at = slots.find(k);
+        if (reuse && existing && at != slots.end() && tile.Visibility() == Visibility::Visible) {
+            if (Canvas::GetLeft(tile) != at->second.X)
+                Canvas::SetLeft(tile, at->second.X);
+            if (Canvas::GetTop(tile) != at->second.Y)
+                Canvas::SetTop(tile, at->second.Y);
+            continue;
+        }
         tile.Visibility(at == slots.end() ? Visibility::Collapsed : Visibility::Visible);
         if (at == slots.end())
             continue;
@@ -88,8 +95,6 @@ void Session::drawShortcuts(bool reuse) {
         c.caption.Text(a.name);
         Canvas::SetLeft(tile, at->second.X);
         Canvas::SetTop(tile, at->second.Y);
-        if (reuse && existing)
-            continue;
         tile.Width(state.tile());
         tile.Height(state.tile());
         tile.Background(tileBrush);
