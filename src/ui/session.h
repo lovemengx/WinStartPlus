@@ -27,6 +27,48 @@ class Session : public std::enable_shared_from_this<Session> {
     bool firstRun = false;
     bool active = false, preview = false, dirty = true;
 
+    struct Shelf;
+    std::shared_ptr<Shelf> shelf;
+    struct LocalView {
+        Grid root;
+        Image icon;
+        TextBlock caption;
+        TranslateTransform shift;
+        int pixels{};
+        Key target;
+    };
+    Canvas localHost{nullptr};
+    std::map<Key, LocalView> shortcutsByKey;
+    struct PointerMove {
+        FE owner{nullptr};
+        Key key;
+        LocalApp app;
+        ImageSource source{nullptr};
+        Point start{}, last{};
+        unsigned pointer{};
+        Image ghost{nullptr};
+        Border outline{nullptr};
+        int hover = -1, expanded = -1;
+        ULONGLONG since{};
+    } gesture;
+    bool catalogChanged = false;
+    void showShelf();
+    void dismissShelf(bool discard);
+    void refreshShelf();
+    void shelfTick(bool visible);
+    void drawShortcuts();
+    void wirePointer(const FE& source, Key key, LocalApp app, Image icon);
+    void movePointer(Point p);
+    void finishPointer(bool commit);
+    void placeApp(Key key, LocalApp app, ImageSource source, DropTarget dest);
+    void launchShortcut(Key key);
+    void shortcutCommands(Key key, Point point);
+    void placeMenu(MenuFlyout menu, Point point);
+    std::vector<Key> folderApps();
+    void updateAliases();
+    void paintMark(const Grid& host, const Key& target, const Key& layoutKey, bool inFolder, FE cell);
+    bool decorateMenu(Windows::Foundation::Collections::IVector<MenuFlyoutItemBase> source, Key key,
+                      Key target, bool inFolder);
     // 原生控件和可回滚的属性
     GridView list{nullptr};
     Grid frame{nullptr}, main{nullptr}, headers{nullptr}, panel{nullptr};
@@ -81,7 +123,8 @@ class Session : public std::enable_shared_from_this<Session> {
     ULONGLONG nextScan = 0;
     std::weak_ptr<WindowTargets> scanning;
     void refreshRunning();
-    static fire_and_forget scanWindows(std::weak_ptr<Session> weak, std::shared_ptr<WindowTargets> pins, bool changed);
+    static fire_and_forget scanWindows(std::weak_ptr<Session> weak, std::shared_ptr<WindowTargets> pins,
+                                       bool changed);
     void restoreClick();
     FE adminBadge() const;
 

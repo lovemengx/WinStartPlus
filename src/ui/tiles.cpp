@@ -105,8 +105,8 @@ fire_and_forget Session::sharpen(std::weak_ptr<Session> weak, weak_ref<Image> de
             co_return;
         std::unique_ptr<std::remove_pointer_t<HBITMAP>, decltype(&DeleteObject)> bitmap(raw, DeleteObject);
         BITMAP bm{};
-        if (!GetObjectW(raw, sizeof(bm), &bm) || bm.bmWidth < pixels || bm.bmHeight != bm.bmWidth ||
-            bm.bmWidth > 512)
+        if (!GetObjectW(raw, sizeof(bm), &bm) || (token && bm.bmWidth < pixels) ||
+            bm.bmHeight != bm.bmWidth || bm.bmWidth > 512)
             co_return;
         BITMAPINFO info{};
         info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -123,7 +123,7 @@ fire_and_forget Session::sharpen(std::weak_ptr<Session> weak, weak_ref<Image> de
         co_await ui;
         auto s = weak.lock();
         auto image = dest.get();
-        if (!s || !s->active || s->generation != token || !image)
+        if (!s || !s->active || (token && s->generation != token) || !image)
             co_return;
         Imaging::WriteableBitmap result(bm.bmWidth, bm.bmHeight);
         auto buf = result.PixelBuffer();
@@ -131,7 +131,10 @@ fire_and_forget Session::sharpen(std::weak_ptr<Session> weak, weak_ref<Image> de
             co_return;
         memcpy(buf.data(), data.data(), data.size() * 4);
         result.Invalidate();
-        s->cells.put(image, Image::SourceProperty(), result);
+        if (token)
+            s->cells.put(image, Image::SourceProperty(), result);
+        else
+            image.Source(result);
     } catch (...) {
     }
 }

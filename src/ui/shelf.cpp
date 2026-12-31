@@ -1,0 +1,654 @@
+#include "session.h"
+#include "../storage/settings.h"
+#include "../platform/catalog.h"
+#include <winrt/Windows.UI.Xaml.Media.Animation.h>
+namespace plusmenu::ui {
+namespace {
+template <class T> T named(T item, const wchar_t* name) {
+    AutomationProperties::SetAutomationId(item, L"WinStartPlus." + Key(name));
+    return item;
+}
+bool matchesText(const Key& value, const Key& part) {
+    return part.empty() ||
+           FindNLSStringEx(LOCALE_NAME_USER_DEFAULT, FIND_FROMSTART | NORM_IGNORECASE, value.c_str(), -1,
+                           part.c_str(), -1, nullptr, nullptr, nullptr, 0) >= 0;
+}
+struct Ordinal {
+    bool operator()(const Key& a, const Key& b) const {
+        return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+    }
+};
+} // namespace
+struct Session::Shelf : std::enable_shared_from_this<Shelf> {
+    Session& s;
+    Border frame;
+    Grid content;
+    StackPanel toolbar;
+    TextBox search;
+    ScrollViewer upper, view;
+    Canvas surface;
+    TextBlock count, message, hint;
+    Border create;
+    Changes margin;
+    bool open = false, loading = true, error = false, added = false, inside = false;
+    ULONGLONG closeAt{};
+    double w{}, h{}, space{}, reserved{};
+    std::shared_ptr<std::atomic_bool> cancelled;
+    struct Cell {
+        Grid root;
+        Image image;
+        TextBlock name;
+    };
+    std::map<Key, Cell, Ordinal> cells;
+    std::set<Key, Ordinal> ignored;
+    std::vector<LocalApp> all, visible;
+    ~Shelf() {
+        if (cancelled)
+            *cancelled = true;
+    }
+    Shelf(Session& session, ScrollViewer viewer) : s(session), upper(viewer) {}
+    void hide() {
+        open = false;
+        margin.restore();
+        reserved = 0;
+        removeChild(s.main, frame);
+        removeChild(s.main, create);
+    }
+    void setup() {
+        span(frame);
+        span(create);
+        frame.VerticalAlignment(VerticalAlignment::Bottom);
+        frame.CornerRadius({12, 12, 12, 12});
+        frame.BorderThickness({1, 1, 1, 1});
+        frame.Padding({12, 6, 12, 6});
+        frame.Child(content);
+        frame.BorderBrush(SolidColorBrush({52, 128, 128, 128}));
+        create.VerticalAlignment(VerticalAlignment::Bottom);
+        create.Height(26);
+        create.Background(clearBrush());
+        TextBlock label;
+        label.FontSize(12);
+        label.Text(tr(L"＋  拖到此处新建分组", L"+  Drop here to create a group"));
+        label.HorizontalAlignment(HorizontalAlignment::Center);
+        label.VerticalAlignment(VerticalAlignment::Center);
+        create.Child(label);
+        create.ContextRequested(
+            s.handler([](Session& owner, auto, ContextRequestedEventArgs e) { owner.showOptions(e); }));
+        auto top = [&](FE e, int y, int height) {
+            e.Margin({0, double(y), 0, 0});
+            e.VerticalAlignment(VerticalAlignment::Top);
+            e.Height(height);
+            content.Children().Append(e);
+        };
+        StackPanel title;
+        title.Orientation(Orientation::Horizontal);
+        title.HorizontalAlignment(HorizontalAlignment::Left);
+        label = TextBlock();
+        label.Text(tr(L"未固定应用", L"Unpinned apps"));
+        label.VerticalAlignment(VerticalAlignment::Center);
+        label.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+        title.Children().Append(label);
+        Border badge;
+        badge.CornerRadius({10, 10, 10, 10});
+        badge.Background(SolidColorBrush({35, 128, 128, 128}));
+        badge.Margin({8, 5, 0, 5});
+        badge.Padding({7, 0, 7, 0});
+        count.FontSize(12);
+        count.VerticalAlignment(VerticalAlignment::Center);
+        badge.Child(named(count, L"Count"));
+        title.Children().Append(badge);
+        top(title, 0, 32);
+        toolbar.HorizontalAlignment(HorizontalAlignment::Right);
+        toolbar.Orientation(Orientation::Horizontal);
+        top(toolbar, 0, 32);
+        auto button = [&](const wchar_t* id, const wchar_t* caption, const wchar_t* glyph, auto action) {
+            Button cmd = named(Button(), id);
+            cmd.Background(clearBrush());
+            cmd.BorderThickness({});
+            cmd.MinWidth(36);
+            if (glyph) {
+                FontIcon icon;
+                icon.Glyph(glyph);
+                icon.FontSize(14);
+                cmd.Content(icon);
+            } else
+                cmd.Content(box_value(hstring(caption)));
+            ToolTipService::SetToolTip(cmd, box_value(hstring(caption)));
+            AutomationProperties::SetName(cmd, caption);
+            cmd.Click(s.handler([action](Session& owner, auto, auto) {
+                if (auto page = owner.shelf)
+                    action(*page);
+            }));
+            toolbar.Children().Append(cmd);
+        };
+        button(L"Refresh", tr(L"刷新", L"Refresh"), L"\uE72C", [](Shelf& d) { d.scan(); });
+        button(L"Clear", tr(L"清空", L"Clear"), nullptr, [](Shelf& d) { d.s.dismissShelf(true); });
+        button(L"Close", tr(L"关闭", L"Close"), L"\uE711", [](Shelf& d) { d.s.dismissShelf(false); });
+        search.PlaceholderText(tr(L"筛选应用…", L"Filter apps…"));
+        search.FontSize(12);
+        top(named(search, L"Filter"), 36, 32);
+        search.TextChanged(s.handler([](Session& owner, auto, auto) { owner.refreshShelf(); }));
+        view.HorizontalScrollMode(ScrollMode::Disabled);
+        view.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
+        view.Content(surface);
+        view.Margin({0, 74, 0, 20});
+        content.Children().Append(view);
+        view.ViewChanged(s.handler([](Session& owner, auto, auto) {
+            if (auto page = owner.shelf)
+                page->paint();
+        }));
+        message.HorizontalAlignment(HorizontalAlignment::Center);
+        message.VerticalAlignment(VerticalAlignment::Center);
+        message.Margin({0, 74, 0, 20});
+        message.IsHitTestVisible(false);
+        content.Children().Append(message);
+        hint.Text(tr(L"拖动应用到上方分组即可添加", L"Drag an app to a group above to add it"));
+        hint.FontSize(12);
+        hint.Opacity(.75);
+        hint.VerticalAlignment(VerticalAlignment::Bottom);
+        content.Children().Append(hint);
+        frame.PointerEntered([weak = weak_from_this()](auto, auto) {
+            if (auto d = weak.lock())
+                d->inside = true;
+        });
+        frame.PointerExited([weak = weak_from_this()](auto, auto) {
+            if (auto d = weak.lock())
+                d->inside = false;
+        });
+    }
+    static fire_and_forget fetch(std::weak_ptr<Shelf> weak, HWND controller,
+                                 std::shared_ptr<std::atomic_bool> stop) {
+        apartment_context ui;
+        bool complete = false;
+        std::vector<LocalApp> entries;
+        try {
+            co_await resume_background();
+            DWORD_PTR pipe{};
+            if (!SendMessageTimeoutW(controller, notifyCatalog, GetCurrentProcessId(),
+                                     LPARAM(GetForegroundWindow()), SMTO_ABORTIFHUNG, 3000, &pipe) ||
+                !pipe)
+                throw hresult_error(E_FAIL);
+            catalog::Pipe input(HANDLE(pipe), CloseHandle);
+            auto read = [&](void* p, DWORD n) {
+                while (n) {
+                    DWORD got{};
+                    if (*stop || !ReadFile(input.get(), p, n, &got, nullptr) || !got)
+                        return false;
+                    p = static_cast<char*>(p) + got;
+                    n -= got;
+                }
+                return true;
+            };
+            std::set<Key, Ordinal> seen;
+            DWORD n[2]{};
+            while (!stop->load() && read(n, sizeof n)) {
+                if (!n[0] && !n[1]) {
+                    complete = true;
+                    break;
+                }
+                if (!n[0] || !n[1] || n[0] > 32767 || n[1] > 32767)
+                    break;
+                LocalApp item{Key(n[0], 0), Key(n[1], 0)};
+                if (!read(item.id.data(), n[0] * 2) || !read(item.name.data(), n[1] * 2))
+                    break;
+                if (seen.insert(item.id).second)
+                    entries.push_back(std::move(item));
+            }
+            std::stable_sort(entries.begin(), entries.end(), [](auto& a, auto& b) {
+                return CompareStringEx(LOCALE_NAME_USER_DEFAULT, SORT_DIGITSASNUMBERS | NORM_IGNORECASE,
+                                       a.name.c_str(), -1, b.name.c_str(), -1, nullptr, nullptr,
+                                       0) == CSTR_LESS_THAN;
+            });
+        } catch (...) {
+        }
+        try {
+            co_await ui;
+            auto d = weak.lock();
+            if (!d || *stop)
+                co_return;
+            d->all = std::move(entries);
+            d->loading = false;
+            d->error = !complete;
+            d->s.refreshShelf();
+        } catch (...) {
+        }
+    }
+    void scan() {
+        if (cancelled)
+            *cancelled = true;
+        cancelled = std::make_shared<std::atomic_bool>();
+        loading = true;
+        error = added = false;
+        ignored.clear();
+        all.clear();
+        cells.clear();
+        surface.Children().Clear();
+        refresh();
+        fetch(weak_from_this(), s.controller, cancelled);
+    }
+    int columns() const {
+        return std::max(1, int((w - 74) / 78));
+    }
+    void refresh() {
+        if (!open)
+            return;
+        auto native = s.folderApps();
+        std::set<Key, Ordinal> excluded(ignored);
+        for (auto& id : native)
+            excluded.insert(id);
+        for (auto& key : s.ids)
+            excluded.insert(appId(key));
+        for (auto& [_, item] : s.state.localApps)
+            excluded.insert(item.id);
+        Key query(search.Text());
+        visible.clear();
+        int total = 0;
+        for (auto& a : all)
+            if (!excluded.contains(a.id)) {
+                ++total;
+                if (matchesText(a.name, query))
+                    visible.push_back(a);
+            }
+        count.Text(std::to_wstring(total));
+        w = s.main.ActualWidth();
+        h = s.main.ActualHeight();
+        space = upper.ActualHeight() + reserved;
+        auto bottom = std::max(64., h - origin(s.footer, s.main).Y);
+        int rowCount = int(visible.size() + columns() - 1) / columns();
+        double cap = std::min(360., std::floor(space * .4));
+        if (w < 350 || cap < 188) {
+            s.dismissShelf(true);
+            return;
+        }
+        double height = std::min(cap, 110. + 80. * std::max(rowCount, 1));
+        frame.Margin({15, 0, 15, bottom + 4});
+        frame.Height(height);
+        create.Margin({20, 0, 20, bottom + height + 4});
+        margin.restore();
+        auto m = upper.Margin();
+        reserved = height + 30;
+        m.Bottom += reserved;
+        margin.put(upper, FE::MarginProperty(), box_value(m));
+        const bool dark = s.main.ActualTheme() == ElementTheme::Dark;
+        frame.Background(SolidColorBrush(dark ? Windows::UI::Color{255, 48, 48, 48}
+                                              : Windows::UI::Color{255, 243, 243, 243}));
+        surface.Width(w - 74);
+        surface.Height(80. * rowCount);
+        message.Text(loading            ? tr(L"正在扫描未固定应用…", L"Scanning…")
+                     : error            ? tr(L"扫描失败，请重试", L"Scan failed. Retry.")
+                     : total            ? tr(L"未找到匹配的应用", L"No matches")
+                     : added            ? tr(L"已全部添加", L"All apps added")
+                     : !ignored.empty() ? tr(L"本次列表已清空", L"List cleared")
+                                        : tr(L"暂无可添加的应用", L"No apps available"));
+        message.Visibility(rowCount ? Visibility::Collapsed : Visibility::Visible);
+        closeAt = !total && !loading && !error ? GetTickCount64() + 3000 : 0;
+        paint();
+    }
+
+    void commands(LocalApp app, ImageSource image, Point p) {
+        MenuFlyout menu;
+        MenuFlyoutSubItem groups;
+        groups.Text(tr(L"添加到分组", L"Add to group"));
+        auto make = [&](Key text, DropTarget target) {
+            MenuFlyoutItem item;
+            item.Text(text);
+            item.Click(s.handler([app, image, target](Session& owner, auto, auto) {
+                if (!owner.shelf || owner.state.locked)
+                    return;
+                if (target.kind == DropKind::Ignore) {
+                    owner.shelf->ignored.insert(app.id);
+                    owner.refreshShelf();
+                } else
+                    owner.placeApp({}, app, image, target);
+            }));
+            return item;
+        };
+        for (size_t i = 0; i < s.state.groupCount(); ++i) {
+            auto& g = s.state.groups[i];
+            groups.Items().Append(make(g.title.empty() ? tr(L"未命名", L"Untitled") : g.title,
+                                       {DropKind::Insert, i, g.items.size()}));
+        }
+        groups.IsEnabled(s.state.groupCount() > 0);
+        menu.Items().Append(groups);
+        menu.Items().Append(
+            make(tr(L"添加到新分组", L"Add to new group"), {DropKind::NewGroup, s.state.groupCount()}));
+        menu.Items().Append(MenuFlyoutSeparator());
+        menu.Items().Append(make(tr(L"从本次列表移除", L"Dismiss from this list"), {}));
+        s.placeMenu(menu, p);
+    }
+    void paint() {
+        if (!open)
+            return;
+        int cols = columns();
+        double pitch = (w - 74) / cols;
+        int top = std::max(0, int(std::min(view.VerticalOffset(),
+                                           std::max(0., surface.Height() - view.ActualHeight())) /
+                                  80) -
+                                  1) *
+                  cols;
+        int end = std::min(int(visible.size()), top + cols * 7);
+        std::set<Key, Ordinal> keep;
+        for (int i = top; i < end; ++i) {
+            auto app = visible[i];
+            keep.insert(app.id);
+            auto [it, fresh] = cells.try_emplace(app.id);
+            auto& cell = it->second;
+            if (fresh) {
+                auto& tile = cell.root;
+                tile.Height(80);
+                tile.Background(clearBrush());
+                tile.CornerRadius({6, 6, 6, 6});
+                AutomationProperties::SetName(tile, app.name);
+                ToolTipService::SetToolTip(tile, box_value(hstring(app.name)));
+                auto icon = cell.image;
+                icon.Width(32);
+                icon.Height(32);
+                icon.VerticalAlignment(VerticalAlignment::Top);
+                icon.Margin({0, 4, 0, 0});
+                tile.Children().Append(icon);
+                auto label = cell.name;
+                label.Text(app.name);
+                label.FontSize(12);
+                label.TextWrapping(TextWrapping::Wrap);
+                label.MaxLines(2);
+                label.TextTrimming(TextTrimming::CharacterEllipsis);
+                label.TextAlignment(TextAlignment::Center);
+                label.Margin({3, 40, 3, 0});
+                tile.Children().Append(label);
+                s.wirePointer(tile, {}, app, icon);
+                tile.ContextRequested(
+                    s.handler([app, icon](Session& owner, auto, ContextRequestedEventArgs e) {
+                        Point pos{};
+                        e.Handled(true);
+                        if (auto page = owner.shelf; page && e.TryGetPosition(owner.main, pos))
+                            page->commands(app, icon.Source(), pos);
+                    }));
+                surface.Children().Append(tile);
+                Session::sharpen(s.weak_from_this(), make_weak(icon), app.target(), 0,
+                                 int(std::ceil(32 * s.dpi)));
+            }
+            cell.root.Width(pitch);
+            Canvas::SetLeft(cell.root, (i % cols) * pitch);
+            Canvas::SetTop(cell.root, i / cols * 80.);
+        }
+        std::erase_if(cells, [&](auto& entry) {
+            if (keep.contains(entry.first) || entry.second.root == s.gesture.owner)
+                return false;
+            removeChild(surface, entry.second.root);
+            return true;
+        });
+    }
+};
+void Session::showShelf() try {
+    if (state.locked)
+        return;
+    ScrollViewer upper{nullptr};
+    for (auto node = parent(panel); node; node = parent(node))
+        if ((upper = node.try_as<ScrollViewer>()))
+            break;
+    if (!upper || main.ActualWidth() < 350 || upper.ActualHeight() + (shelf ? shelf->reserved : 0) < 470) {
+        Flyout f;
+        TextBlock text;
+        text.Text(tr(L"请适当放大开始菜单", L"Enlarge Start to show apps"));
+        f.Content(text);
+        f.ShowAt(footer);
+        return;
+    }
+    bool fresh = !shelf;
+    if (fresh) {
+        shelf = std::make_shared<Shelf>(*this, upper);
+        shelf->setup();
+    }
+    auto page = shelf;
+    if (!page->open) {
+        page->open = true;
+        main.Children().Append(page->frame);
+        main.Children().Append(page->create);
+        if (Windows::UI::ViewManagement::UISettings().AnimationsEnabled()) {
+            Animation::DoubleAnimation fade;
+            fade.From(0.);
+            fade.To(1.);
+            fade.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(180)));
+            Animation::Storyboard storyboard;
+            Animation::Storyboard::SetTarget(fade, page->frame);
+            Animation::Storyboard::SetTargetProperty(fade, L"Opacity");
+            storyboard.Children().Append(fade);
+            storyboard.Begin();
+        }
+    }
+    if (fresh)
+        page->scan();
+    else
+        page->refresh();
+    page->search.Focus(FocusState::Programmatic);
+} catch (...) {
+    dismissShelf(true);
+}
+void Session::dismissShelf(bool discard) {
+    if (!shelf)
+        return;
+    shelf->hide();
+    if (discard)
+        shelf.reset();
+}
+void Session::refreshShelf() try {
+    if (auto page = shelf)
+        page->refresh();
+} catch (...) {
+    dismissShelf(true);
+}
+void Session::shelfTick(bool showing) {
+    auto page = shelf;
+    if (!showing || state.locked) {
+        dismissShelf(true);
+        return;
+    }
+    if (!page->open)
+        return;
+    if (page->w != main.ActualWidth() || page->h != main.ActualHeight())
+        refreshShelf();
+    if (page->closeAt) {
+        if (page->inside || gesture.owner || page->search.FocusState() == FocusState::Keyboard)
+            page->closeAt = GetTickCount64() + 3000;
+        else if (GetTickCount64() >= page->closeAt)
+            dismissShelf(false);
+    }
+}
+void Session::placeApp(Key key, LocalApp app, ImageSource source, DropTarget dest) {
+    if (state.locked || dest.kind == DropKind::Ignore || dest.group >= state.groups.size())
+        return;
+    if (key.empty()) {
+        if (!shelf || !shelf->open)
+            return;
+        key = newLocalKey();
+        if (!state.addLocal(key, app, state.groupCount(), state.groups.back().items.size()))
+            return;
+        if (source)
+            shortcutsByKey[key].icon.Source(source);
+        shelf->added = true;
+    } else if (!state.localApps.contains(key))
+        return;
+    if (dest.kind == DropKind::NewGroup) {
+        state.split(key, dest.group);
+        pendingEdit = int(dest.group);
+    } else
+        state.move(key, dest.group, dest.gap);
+    saveState();
+    layout();
+    refreshShelf();
+}
+} // namespace plusmenu::ui
+namespace plusmenu::ui {
+static ScrollViewer scrollParent(FE element) {
+    for (auto p = parent(element); p; p = parent(p))
+        if (auto view = p.try_as<ScrollViewer>())
+            return view;
+    return nullptr;
+}
+static bool within(const FE& view, const FE& root, Point p) {
+    if (!view || !view.IsLoaded())
+        return false;
+    auto o = origin(view, root);
+    return p.X >= o.X && p.Y >= o.Y && p.X < o.X + view.ActualWidth() && p.Y < o.Y + view.ActualHeight();
+}
+void Session::wirePointer(const FE& source, Key key, LocalApp app, Image icon) {
+    source.PointerEntered([](const Inspectable& sender, auto) { sender.as<FE>().Opacity(.8); });
+    source.PointerExited([](const Inspectable& sender, auto) { sender.as<FE>().Opacity(1.); });
+    source.PointerPressed(handler([key, app, icon](Session& s, const Inspectable& sender,
+                                                   PointerRoutedEventArgs e) {
+        auto press = e.GetCurrentPoint(s.main);
+        auto node = sender.as<FE>();
+        if (s.gesture.owner || !press.Properties().IsLeftButtonPressed() || !node.CapturePointer(e.Pointer()))
+            return;
+        auto& g = s.gesture;
+        g.owner = node;
+        g.key = key;
+        g.app = app;
+        g.start = g.last = press.Position();
+        g.pointer = e.Pointer().PointerId();
+        g.source = icon.Source();
+        node.Opacity(.58);
+        e.Handled(true);
+    }));
+    source.PointerMoved(handler([](Session& s, const Inspectable& sender, PointerRoutedEventArgs e) {
+        if (s.gesture.owner == sender && s.gesture.pointer == e.Pointer().PointerId()) {
+            s.movePointer(e.GetCurrentPoint(s.main).Position());
+            e.Handled(true);
+        }
+    }));
+    source.PointerReleased(handler([](Session& s, const Inspectable& sender, PointerRoutedEventArgs e) {
+        if (s.gesture.owner != sender || s.gesture.pointer != e.Pointer().PointerId())
+            return;
+        s.movePointer(e.GetCurrentPoint(s.main).Position());
+        s.finishPointer(!(GetAsyncKeyState(VK_ESCAPE) & 0x8000));
+        e.Handled(true);
+    }));
+    auto cancel = handler([](Session& s, const Inspectable& sender, auto) {
+        if (s.gesture.owner == sender)
+            s.finishPointer(false);
+    });
+    source.PointerCanceled(cancel);
+    source.PointerCaptureLost(cancel);
+}
+void Session::movePointer(Point p) {
+    auto& g = gesture;
+    g.last = p;
+    if (!g.ghost) {
+        if (state.locked || std::hypot(p.X - g.start.X, p.Y - g.start.Y) < 5)
+            return;
+        hideTileName();
+        g.ghost = Image();
+        g.ghost.Source(g.source);
+        g.ghost.Width(32);
+        g.ghost.Height(32);
+        g.ghost.IsHitTestVisible(false);
+        g.outline = Border();
+        g.outline.BorderThickness({1, 1, 1, 1});
+        g.outline.CornerRadius({8, 8, 8, 8});
+        g.outline.BorderBrush(SolidColorBrush(Windows::UI::ViewManagement::UISettings().GetColorValue(
+            Windows::UI::ViewManagement::UIColorType::Accent)));
+        g.outline.IsHitTestVisible(false);
+        for (auto node : {FE(g.outline), FE(g.ghost)}) {
+            span(node);
+            node.HorizontalAlignment(HorizontalAlignment::Left);
+            node.VerticalAlignment(VerticalAlignment::Top);
+            main.Children().Append(node);
+        }
+    }
+    g.ghost.Margin({p.X - 16, p.Y - 16, 0, 0});
+    auto view = scrollParent(panel);
+    auto at = origin(overlay, main);
+    auto inNew = shelf && shelf->open && within(shelf->create, main, p);
+    int x = int(p.X - at.X), y = int(p.Y - at.Y);
+    g.outline.Visibility(Visibility::Collapsed);
+    indicator.Visibility(Visibility::Collapsed);
+    if (!inNew && (!within(view, main, p) || x < 0 || x > menuWidth() + 16)) {
+        g.hover = -1;
+        return;
+    }
+    int edge = 0;
+    if (!inNew) {
+        auto top = origin(view, main).Y;
+        double dy = p.Y < top + 19 ? -14 : p.Y > top + view.ActualHeight() - 19 ? 14 : 0;
+        // 横穿边缘时不得滚动；停留后才允许更改命中坐标。
+        edge = dy < 0 ? -2 : dy > 0 ? -3 : 0;
+        if (edge && g.hover == edge && GetTickCount64() - g.since >= 250)
+            view.ChangeView(nullptr,
+                            box_value(std::clamp(view.VerticalOffset() + dy, 0., view.ScrollableHeight()))
+                                .as<Windows::Foundation::IReference<double>>(),
+                            nullptr, true);
+    }
+    auto hit =
+        inNew ? DropTarget{DropKind::NewGroup, state.groupCount()} : plan.hitTest(state, columns, x, y);
+    if (hit.kind == DropKind::Ignore)
+        return;
+    bool insert = hit.kind == DropKind::Insert;
+    int group = insert ? int(hit.group) : -1;
+    int hover = edge ? edge : group;
+    if (hover != g.hover) {
+        g.since = GetTickCount64();
+        g.hover = hover;
+    }
+    if (!edge && insert && state.groups[group].collapsed && GetTickCount64() - g.since >= 600) {
+        if (g.expanded >= 0)
+            state.groups[g.expanded].collapsed = true;
+        g.expanded = group;
+        state.groups[group].collapsed = false;
+        layout();
+    }
+    double top = at.Y + (hit.group < plan.starts.size() ? plan.starts[hit.group] : plan.bottom);
+    double height = insert ? state.groupHeight(state.groups[group], columns) : 20;
+    if (inNew)
+        top = origin(shelf->create, main).Y;
+    if (view && !inNew) {
+        auto begin = origin(view, main).Y;
+        double end = std::min(top + height, begin + view.ActualHeight());
+        top = std::max(top, double(begin));
+        height = std::max(1., end - top);
+    }
+    g.outline.Margin({at.X, top, 0, 0});
+    g.outline.Height(height);
+    g.outline.Width(menuWidth());
+    g.outline.Visibility(Visibility::Visible);
+    if (insert && !state.groups[group].collapsed) {
+        auto gap = hit.gap;
+        bool trailing = gap && gap % columns == 0 && gap == state.groups[group].items.size();
+        auto slot = state.tileSlot(plan.starts[group], int(gap) - int(trailing), columns);
+        indicator.Width(3);
+        indicator.Height(slot.height);
+        Canvas::SetLeft(indicator, slot.left + (trailing ? state.tile() : 0));
+        Canvas::SetTop(indicator, slot.top);
+        indicator.Visibility(Visibility::Visible);
+    }
+}
+void Session::finishPointer(bool commit) {
+    if (!gesture.owner)
+        return;
+    auto g = std::exchange(gesture, PointerMove{});
+    g.owner.Opacity(1.);
+    g.owner.ReleasePointerCaptures();
+    if (!g.ghost) {
+        if (commit && !g.key.empty() && within(g.owner, main, g.last))
+            launchShortcut(g.key);
+        return;
+    }
+    removeChild(main, g.ghost);
+    removeChild(main, g.outline);
+    indicator.Visibility(Visibility::Collapsed);
+    auto at = origin(overlay, main);
+    int x = int(g.last.X - at.X), y = int(g.last.Y - at.Y);
+    DropTarget dest;
+    if (commit && !state.locked) {
+        if (shelf && shelf->open && within(shelf->create, main, g.last))
+            dest = {DropKind::NewGroup, state.groupCount()};
+        else if (within(scrollParent(panel), main, g.last) && x >= 0 && x <= menuWidth() + 16)
+            dest = plan.hitTest(state, columns, x, y);
+    }
+    if (g.expanded >= 0) {
+        state.groups[g.expanded].collapsed = true;
+        dirty = true;
+    }
+    if (dest.kind != DropKind::Ignore)
+        placeApp(g.key, g.app, g.source, dest);
+}
+} // namespace plusmenu::ui

@@ -265,7 +265,7 @@ void Session::commitSizes() {
 
 void Session::showOptions(ContextRequestedEventArgs e) {
     Point pos{};
-    if (!e.TryGetPosition(panel, pos))
+    if (!e.TryGetPosition(main, pos))
         return;
     e.Handled(true);
     context.clear();
@@ -276,8 +276,18 @@ void Session::showOptions(ContextRequestedEventArgs e) {
         options.Hide();
     sizeReadouts();
     FlyoutShowOptions at;
+    auto body = options.Content().as<FE>();
+    float w = float(main.ActualWidth()), h = float(main.ActualHeight());
+    body.MaxWidth(std::max(1.f, w - 48));
+    body.Measure({float(body.MaxWidth()), h});
+    auto size = body.DesiredSize();
+    float pad = std::min(w * .5f, 24 + std::ceil(size.Width * .5f)), limit = std::min(h, size.Height + 56);
+    pos.X = std::clamp(pos.X, pad, w - pad);
+    bool down = pos.Y < limit && pos.Y < h / 2;
+    at.Placement(down ? FlyoutPlacementMode::Bottom : FlyoutPlacementMode::Top);
+    pos.Y = down ? std::min(pos.Y, h - limit) : std::max(pos.Y, limit);
     at.Position(pos);
-    options.ShowAt(panel, at);
+    options.ShowAt(main, at);
 }
 
 void Session::buildOptions() {
@@ -301,7 +311,36 @@ void Session::buildOptions() {
         row.Children().Append(right);
         body.Children().Append(row);
     };
-    std::vector<Control> sizing;
+    Button scan;
+    scan.Background(clearBrush());
+    scan.HorizontalAlignment(HorizontalAlignment::Stretch);
+    scan.HorizontalContentAlignment(HorizontalAlignment::Left);
+    StackPanel line;
+    line.Orientation(Orientation::Horizontal);
+    FontIcon symbol;
+    symbol.Glyph(L"\uE294");
+    symbol.FontSize(16);
+    TextBlock caption;
+    caption.Text(tr(L"扫描未固定应用", L"Scan for unpinned apps"));
+    caption.Margin({10, 0, 0, 0});
+    line.Children().Append(symbol);
+    line.Children().Append(caption);
+    scan.Content(line);
+    AutomationProperties::SetName(scan, caption.Text());
+    AutomationProperties::SetAutomationId(scan, L"WinStartPlus.Scan");
+    scan.IsEnabled(!state.locked);
+    scan.Click(handler([](Session& owner, auto, auto) {
+        owner.options.Hide();
+        owner.showShelf();
+    }));
+    body.Children().Append(scan);
+    Border divider;
+    divider.Height(1);
+    divider.Margin({0, 6, 0, 8});
+    divider.Background(caption.Foreground());
+    divider.Opacity(.2);
+    body.Children().Append(divider);
+    std::vector<Control> sizing{scan};
     for (bool icon : {true, false}) {
         auto name = icon ? tr(L"图标大小", L"Icon size") : tr(L"磁贴大小", L"Tile size");
         TextBlock title, value;
@@ -334,10 +373,10 @@ void Session::buildOptions() {
         body.Children().Append(bar);
     }
     sizeReadouts();
-    auto separator = Markup::XamlReader::Load(
-                         LR"(<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    auto separator =
+        Markup::XamlReader::Load(LR"(<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     Height="1" Margin="0,0,0,8" Background="{ThemeResource SystemControlForegroundBaseLowBrush}"/>)")
-                         .as<Border>();
+            .as<Border>();
     body.Children().Append(separator);
     CheckBox labels;
     labels.MinWidth(0);
@@ -361,6 +400,8 @@ void Session::buildOptions() {
         s.closeEditor(true);
         s.pendingEdit = -1;
         s.state.locked = !s.state.locked;
+        if (s.state.locked)
+            s.dismissShelf(true);
         for (auto& control : sizing)
             control.IsEnabled(!s.state.locked);
         for (auto& edge : s.edges)

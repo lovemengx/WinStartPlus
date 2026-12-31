@@ -82,6 +82,13 @@ void Session::teardown() noexcept {
     tileHovers.clear();
     tryCleanup([&] { reorder.stopMotion(); });
     tryCleanup([&] { clearDragSurface(); });
+    tryCleanup([&] {
+        finishPointer(false);
+        dismissShelf(true);
+        removeChild(panel, localHost);
+    });
+    localHost = nullptr;
+    shortcutsByKey.clear();
     tryCleanup([&] { restoreClick(); });
     tryCleanup([&] { unwatchFolders(); });
     tryCleanup([&] {

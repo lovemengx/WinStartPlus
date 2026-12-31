@@ -3,6 +3,7 @@
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <fstream>
+#include <objbase.h>
 #include <filesystem>
 
 namespace plusmenu {
