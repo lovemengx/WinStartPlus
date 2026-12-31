@@ -47,7 +47,41 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
             *cancelled = true;
     }
     Shelf(Session& session, ScrollViewer viewer) : s(session), upper(viewer) {}
+    Animation::Storyboard animation{nullptr};
+    bool closing{};
+    void animate(bool leave) {
+        if (animation)
+            animation.Stop();
+        closing = leave;
+        frame.IsHitTestVisible(!leave);
+        create.IsHitTestVisible(!leave);
+        if (!Windows::UI::ViewManagement::UISettings().AnimationsEnabled()) {
+            if (leave)
+                hide();
+            return;
+        }
+        Animation::DoubleAnimation fade;
+        fade.From(leave ? 1. : 0.);
+        fade.To(leave ? 0. : 1.);
+        fade.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(180)));
+        animation = Animation::Storyboard();
+        Animation::Storyboard::SetTarget(fade, frame);
+        Animation::Storyboard::SetTargetProperty(fade, L"Opacity");
+        animation.Children().Append(fade);
+        if (leave)
+            animation.Completed([weak = weak_from_this()](auto, auto) noexcept {
+                try {
+                    if (auto d = weak.lock(); d && d->closing)
+                        d->hide();
+                } catch (...) {
+                }
+            });
+        animation.Begin();
+    }
     void hide() {
+        closing = false;
+        if (animation)
+            animation.Stop();
         open = false;
         margin.restore();
         reserved = 0;
@@ -130,6 +164,11 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
         search.TextChanged(s.handler([](Session& owner, auto, auto) { owner.refreshShelf(); }));
         view.HorizontalScrollMode(ScrollMode::Disabled);
         view.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
+        if (Windows::UI::ViewManagement::UISettings().AnimationsEnabled()) {
+            Animation::TransitionCollection moves;
+            moves.Append(Animation::RepositionThemeTransition());
+            surface.ChildrenTransitions(moves);
+        }
         view.Content(surface);
         view.Margin({0, 74, 0, 20});
         content.Children().Append(view);
@@ -214,6 +253,7 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
         }
     }
     void scan() {
+        s.catalogRevision = 0;
         if (cancelled)
             *cancelled = true;
         cancelled = std::make_shared<std::atomic_bool>();
@@ -256,11 +296,14 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
         auto bottom = std::max(64., h - origin(s.footer, s.main).Y);
         int rowCount = int(visible.size() + columns() - 1) / columns();
         double cap = std::min(360., std::floor(space * .4));
-        if (w < 350 || cap < 188) {
+        if (w < 350 || space < 325) {
             s.dismissShelf(true);
             return;
         }
-        double height = std::min(cap, 110. + 80. * std::max(rowCount, 1));
+        bool shortShelf = cap < 190;
+        hint.Visibility(shortShelf ? Visibility::Collapsed : Visibility::Visible);
+        view.Margin({0, 74, 0, shortShelf ? 0. : 20.});
+        double height = std::min(std::max(cap, 170.), 110. + 80. * std::max(rowCount, 1));
         frame.Margin({15, 0, 15, bottom + 4});
         frame.Height(height);
         create.Margin({20, 0, 20, bottom + height + 4});
@@ -386,7 +429,7 @@ void Session::showShelf() try {
     for (auto node = parent(panel); node; node = parent(node))
         if ((upper = node.try_as<ScrollViewer>()))
             break;
-    if (!upper || main.ActualWidth() < 350 || upper.ActualHeight() + (shelf ? shelf->reserved : 0) < 470) {
+    if (!upper || main.ActualWidth() < 350 || upper.ActualHeight() + (shelf ? shelf->reserved : 0) < 325) {
         Flyout f;
         TextBlock text;
         text.Text(tr(L"请适当放大开始菜单", L"Enlarge Start to show apps"));
@@ -404,17 +447,9 @@ void Session::showShelf() try {
         page->open = true;
         main.Children().Append(page->frame);
         main.Children().Append(page->create);
-        if (Windows::UI::ViewManagement::UISettings().AnimationsEnabled()) {
-            Animation::DoubleAnimation fade;
-            fade.From(0.);
-            fade.To(1.);
-            fade.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(180)));
-            Animation::Storyboard storyboard;
-            Animation::Storyboard::SetTarget(fade, page->frame);
-            Animation::Storyboard::SetTargetProperty(fade, L"Opacity");
-            storyboard.Children().Append(fade);
-            storyboard.Begin();
-        }
+        page->animate(false);
+    } else if (page->closing) {
+        page->animate(false);
     }
     if (fresh)
         page->scan();
@@ -427,6 +462,11 @@ void Session::showShelf() try {
 void Session::dismissShelf(bool discard) {
     if (!shelf)
         return;
+    if (!discard && shelf->open) {
+        if (!shelf->closing)
+            shelf->animate(true);
+        return;
+    }
     shelf->hide();
     if (discard)
         shelf.reset();
@@ -443,7 +483,7 @@ void Session::shelfTick(bool showing) {
         dismissShelf(true);
         return;
     }
-    if (!page->open)
+    if (!page->open || page->closing)
         return;
     if (page->w != main.ActualWidth() || page->h != main.ActualHeight())
         refreshShelf();
@@ -473,8 +513,9 @@ void Session::placeApp(Key key, LocalApp app, ImageSource source, DropTarget des
         pendingEdit = int(dest.group);
     } else
         state.move(key, dest.group, dest.gap);
+    bool reuse = !dirty && gesture.expanded < 0 && dest.kind == DropKind::Insert;
     saveState();
-    layout();
+    layout(reuse);
     refreshShelf();
 }
 } // namespace plusmenu::ui

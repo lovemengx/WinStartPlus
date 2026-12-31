@@ -279,6 +279,7 @@ void Session::showOptions(ContextRequestedEventArgs e) {
     auto body = options.Content().as<FE>();
     float w = float(main.ActualWidth()), h = float(main.ActualHeight());
     body.MaxWidth(std::max(1.f, w - 48));
+    body.MaxHeight(std::max(1.f, h - 56));
     body.Measure({float(body.MaxWidth()), h});
     auto size = body.DesiredSize();
     float pad = std::min(w * .5f, 24 + std::ceil(size.Width * .5f)), limit = std::min(h, size.Height + 56);
@@ -409,7 +410,12 @@ void Session::buildOptions() {
         s.saveState();
     }));
     appendRow(labels, lock);
-    options.Content(body);
+    ScrollViewer viewport;
+    viewport.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
+    viewport.HorizontalScrollBarVisibility(ScrollBarVisibility::Auto);
+    viewport.HorizontalScrollMode(ScrollMode::Auto);
+    viewport.Content(body);
+    options.Content(viewport);
     options.Closed(handler([](Session& s, auto, auto) { s.commitSizes(); }));
 }
 
