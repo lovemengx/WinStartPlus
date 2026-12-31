@@ -35,6 +35,8 @@ void Session::begin(GridView grid) {
     firstRun = !preview && !fs::exists(path);
     if (!preview && !firstRun)
         state = load(path);
+    if (!preview && !firstRun)
+        importLegacy(state, path);
     auto root = FE(list);
     while (root && root.Name() != L"FrameRoot")
         root = parent(root);

@@ -264,6 +264,27 @@ int main() {
     l.groups.front().collapsed = true;
     const auto file = L"build/layout-test.json";
     {
+        Layout mixed;
+        mixed.add(L"Office");
+        mixed.groups.front().items = {L"tile-W~A", L"tile-W~C"};
+        auto b = newLocalKey();
+        assert(mixed.addLocal(b, {L"Vendor!Notes", L"Notes"}, 0, 1));
+        assert(!mixed.addLocal(newLocalKey(), {L"vendor!NOTES", L"Other"}, 0, 2));
+        mixed.runAsAdmin.insert(b);
+        assert(!mixed.reconcile({L"tile-W~C", L"tile-W~A"}));
+        save(mixed, file);
+        auto reloaded = load(file);
+        assert(reloaded.localApps.at(b).id == L"Vendor!Notes");
+        assert(reloaded.groups.front().items == mixed.groups.front().items);
+        assert(reloaded.reconcile({L"tile-W~C", L"tile-W~A", L"tile-P~vendor!Notes"}));
+        assert(reloaded.localApps.empty() && reloaded.groups.front().items[1] == L"tile-P~vendor!Notes");
+        assert(reloaded.runAsAdmin.contains(L"tile-P~vendor!Notes"));
+        assert(reloaded.reconcile({L"tile-W~A", L"tile-W~C"}));
+        assert(!reloaded.hasApp(L"Vendor!Notes"));
+        assert(mixed.eraseLocal(b) && !mixed.runAsAdmin.contains(b));
+        fs::remove(file);
+    }
+    {
         Layout initial;
         initial.initializeFirstUse(L"display", {});
         assert(initial.screens.empty());
