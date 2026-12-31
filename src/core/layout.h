@@ -9,6 +9,21 @@
 
 namespace plusmenu {
 using Key = std::wstring;
+struct LocalApp {
+    Key id, name;
+    // 始终保存应用目录标识，不接受任意启动命令。
+    Key target() const {
+        return (id.find(L'!') == Key::npos ? L"tile-W~" : L"tile-P~") + id;
+    }
+};
+inline bool sameApp(const Key& a, const Key& b) {
+    return !a.empty() && a.size() == b.size() && !_wcsicmp(a.c_str(), b.c_str());
+}
+inline Key appId(const Key& key) {
+    if (key.starts_with(L"tile-") && key.size() > 7 && key[6] == L'~')
+        return key.substr(7);
+    return {};
+}
 struct Group {
     std::wstring title;
     bool collapsed{};
@@ -31,6 +46,34 @@ struct Layout {
     int previewScale = 0, previewTile = 0;
     std::vector<Key> folderOrder;
     std::set<Key> runAsAdmin;
+    std::map<Key, LocalApp> localApps;
+
+    bool hasApp(const Key& id) const {
+        for (auto& group : groups)
+            for (auto& key : group.items) {
+                auto it = localApps.find(key);
+                if (sameApp(id, it == localApps.end() ? appId(key) : it->second.id))
+                    return true;
+            }
+        return false;
+    }
+    bool addLocal(const Key& key, LocalApp app, size_t group, size_t gap) {
+        if (locked || group >= groups.size() || !key.starts_with(L"local:") || app.id.empty() ||
+            app.name.empty() || hasApp(app.id) || !localApps.emplace(key, std::move(app)).second)
+            return false;
+        auto& dest = groups[group];
+        dest.items.insert(dest.items.begin() + std::min(gap, dest.items.size()), key);
+        dest.collapsed = false;
+        return true;
+    }
+    bool eraseLocal(const Key& key) {
+        if (!localApps.erase(key))
+            return false;
+        runAsAdmin.erase(key);
+        for (auto& group : groups)
+            std::erase(group.items, key);
+        return true;
+    }
     bool showLabels = true;
     bool locked = false;
     std::map<Key, Bounds> screens;
@@ -53,6 +96,7 @@ struct Layout {
         int count = 0;
         for (const auto& group : groups)
             count += int(group.items.size());
+        count -= int(localApps.size());
         return std::max({980, screenWidth, panelInset + 96 * (count / 4 + 1)});
     }
     int tile() const {
@@ -149,6 +193,22 @@ struct Layout {
     bool reconcile(const std::vector<Key>& pins) {
         std::set<Key> remaining(pins.begin(), pins.end());
         bool changed = false;
+        // 原生快照只包含系统项。在原位置换键，未转换的本地引用继续参与去重。
+        for (auto it = localApps.begin(); it != localApps.end();) {
+            auto match = std::find_if(pins.begin(), pins.end(), [&](auto& candidate) {
+                return sameApp(appId(candidate), it->second.id);
+            });
+            if (match == pins.end()) {
+                remaining.insert(it++->first);
+                continue;
+            }
+            for (auto& group : groups)
+                std::replace(group.items.begin(), group.items.end(), it->first, *match);
+            if (runAsAdmin.erase(it->first))
+                runAsAdmin.insert(*match);
+            it = localApps.erase(it);
+            changed = true;
+        }
         std::vector<Key> folders;
         for (size_t i = 0; i < pins.size(); ++i) {
             const auto& pin = pins[i];
