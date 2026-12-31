@@ -171,8 +171,7 @@ void Session::placeMenu(MenuFlyout menu, Point p) {
     limit(FE::MaxHeightProperty(), height);
     menu.MenuFlyoutPresenterStyle(style);
     float extent = std::min(height, 24.f + 44.f * menu.Items().Size());
-    float gap = std::min(width / 2, 154.f);
-    p.X = std::clamp(p.X, gap, width - gap);
+    p.X = float(appmenu::menuOrigin(p.X, 292, width));
     bool below = p.Y < height * .5f;
     p.Y = below ? std::min(p.Y, height - extent) : std::max(p.Y, extent);
     FlyoutShowOptions opts;

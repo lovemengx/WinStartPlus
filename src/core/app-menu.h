@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <string_view>
 #include <vector>
@@ -40,6 +41,16 @@ inline Command identify(std::wstring_view text) {
     if (text == L"Uninstall")
         return {Uninstall, text};
     return {Count, {}};
+}
+
+// ShowAt 的 Position 是菜单起点，使用整个弹层尺寸约束位置。
+inline double menuOrigin(double point, double extent, double available) {
+    const auto last = available - extent;
+    if (last <= 0)
+        return 0;
+    // MainMenu 的布局外框还包含边框和阴影，按逻辑像素留出可见边距。
+    const auto inset = std::min(12., last / 2);
+    return std::clamp(point, inset, last - inset);
 }
 
 inline bool hasTarget(std::wstring_view key, bool hasShortcut) {

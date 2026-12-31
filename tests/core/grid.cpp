@@ -27,6 +27,12 @@ static void testWindowDots() {
 void testAppMenu() {
     testWindowDots();
     using namespace appmenu;
+    assert(menuOrigin(801, 228, 861) == 621);
+    assert(menuOrigin(42, 228, 861) == 42);
+    assert(menuOrigin(-12, 228, 861) == 12);
+    assert(menuOrigin(144, 300, 180) == 0);
+    assert(menuOrigin(330.5, 220.5, 550.75) == 318.25);
+    assert(menuOrigin(30, 228, 238) == 5);
     Selection selected;
     int index = 0;
     for (auto text : {L"移到前面", L"从“开始”屏幕取消固定", L"卸载", L"固定到任务栏", L"打开文件位置",

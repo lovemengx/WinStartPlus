@@ -34,6 +34,24 @@ std::filesystem::path pinTarget(const Key& key) {
     return target;
 }
 
+// 链接的“打开文件位置”只保证能定位快捷方式，不保证它指向磁盘文件。
+static bool canRevealTarget(const Key& key) noexcept try {
+    const auto path = pinTarget(key);
+    if (!path.is_absolute())
+        return false;
+    // 不在菜单线程探测网络共享和可移动设备。
+    const auto root = path.root_path();
+    if (root.native().starts_with(L"\\\\") || GetDriveTypeW(root.c_str()) != DRIVE_FIXED)
+        return true;
+    const auto attrs = GetFileAttributesW(path.c_str());
+    if (attrs != INVALID_FILE_ATTRIBUTES)
+        return true;
+    const auto error = GetLastError();
+    return error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND;
+} catch (...) {
+    return false;
+}
+
 // 只定位目标，不执行快捷方式，也不把启动参数拼进路径。
 static fire_and_forget revealTarget(Key key) {
     try {
@@ -65,7 +83,7 @@ static bool appCommands(const Windows::Foundation::Collections::IVector<MenuFlyo
     if (std::ranges::all_of(selection.index, [](int index) { return index < 0; }))
         return false;
     const int targetIndex = int(source.Size());
-    if (appmenu::hasTarget(key, selection.index[appmenu::Shortcut] >= 0))
+    if (appmenu::hasTarget(key, selection.index[appmenu::Shortcut] >= 0) && canRevealTarget(key))
         selection.add(appmenu::Target, targetIndex);
     auto rows = selection.rows();
     std::vector<MenuFlyoutItemBase> items;
@@ -177,6 +195,17 @@ void Session::menuCommands() {
             continue;
         if (activeFolder || !Layout::isFolder(context)) {
             if (decorateMenu(source, context, context, bool(activeFolder))) {
+                // 保留系统命令绑定，按整理后的实际大小将弹层移回开始菜单内。
+                presenter.MaxWidth(main.ActualWidth());
+                presenter.MaxHeight(main.ActualHeight());
+                presenter.UpdateLayout();
+                const auto p = origin(presenter, main);
+                const auto dx = appmenu::menuOrigin(p.X, presenter.ActualWidth(), main.ActualWidth()) - p.X;
+                const auto dy = appmenu::menuOrigin(p.Y, presenter.ActualHeight(), main.ActualHeight()) - p.Y;
+                if (dx)
+                    popup.HorizontalOffset(popup.HorizontalOffset() + dx);
+                if (dy)
+                    popup.VerticalOffset(popup.VerticalOffset() + dy);
                 lastPopup = make_weak(presenter);
                 context.clear();
             }
