@@ -72,6 +72,38 @@ void testAppMenu() {
     }
 }
 // 以默认尺寸铺满四组，每组三行。遍历所有不同的起点和目标，覆盖跨组换行。
+static void testDrawerPreview() {
+    auto equal = [](Bounds a, Bounds b) {
+        return a.left == b.left && a.top == b.top && a.width == b.width && a.height == b.height;
+    };
+    Layout state;
+    state.add(L"Target");
+    state.add(L"Source");
+    state.groups[1].items = {L"drag"};
+    for (int cols : {1, 2, 5, 11}) {
+        for (int n = 1; n <= 2 * cols; ++n) {
+            auto& items = state.groups[0].items;
+            items.clear();
+            for (int i = 0; i < n; ++i)
+                items.push_back(std::to_wstring(i));
+            GridPlan plan(state, cols);
+            for (int gap = 0; gap <= n; ++gap) {
+                auto cross = plan.preview(state, L"drag", 0, gap, cols);
+                auto drawer = plan.preview(state, {}, 0, gap, cols);
+                assert(equal(cross.marker, drawer.marker));
+                assert(drawer.marker.width > 0 && drawer.marker.height > 0);
+                assert(drawer.neighbors.size() == cross.neighbors.size());
+                assert(drawer.neighbors.size() == (n % cols ? size_t(n) : 0));
+                for (size_t i = 0; i < drawer.neighbors.size(); ++i) {
+                    auto& [key, slot] = drawer.neighbors[i];
+                    assert(key == items[i] && equal(slot, cross.neighbors[i].second));
+                    assert(equal(slot, state.tileSlot(plan.starts[0], int(i) + (int(i) >= gap), cols)));
+                }
+                assert(items.size() == size_t(n) && state.localApps.empty());
+            }
+        }
+    }
+}
 static void testVisibleReorders() {
     Layout layout;
     layout.initializeFirstUse(L"display", {0, 0, 1920, 1032});
@@ -120,6 +152,7 @@ static void testVisibleReorders() {
 }
 
 void testDropTargets() {
+    testDrawerPreview();
     testVisibleReorders();
     for (int width = 96; width <= 1024; ++width) {
         for (bool update : {false, true}) {

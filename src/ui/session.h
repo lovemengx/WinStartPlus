@@ -54,7 +54,6 @@ class Session : public std::enable_shared_from_this<Session> {
         Point start{}, last{};
         unsigned pointer{};
         Image ghost{nullptr};
-        Border outline{nullptr};
         int hover = -1, expanded = -1;
         ULONGLONG since{};
     } gesture;

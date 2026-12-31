@@ -64,9 +64,18 @@ struct GridPlan {
         Preview result;
         if (group >= starts.size() || starts.size() != state.groups.size())
             return result;
-        auto projected = state;
-        projected.move(key, group, gap);
-        const auto& dest = projected.groups[group];
+        // 抽屉拖入时没有原位置。只在目标组副本中留出一格，不创建本地记录。
+        auto dest = state.groups[group];
+        if (!key.empty()) {
+            auto it = std::find(dest.items.begin(), dest.items.end(), key);
+            if (it != dest.items.end()) {
+                if (size_t(it - dest.items.begin()) < gap)
+                    --gap;
+                dest.items.erase(it);
+            }
+        }
+        dest.items.insert(dest.items.begin() + std::min(gap, dest.items.size()), key);
+        dest.collapsed = false;
         int limit = group + 1 < starts.size() ? starts[group + 1] : bottom;
         bool overflow = state.groupHeight(dest, columns) > limit - starts[group];
         for (size_t j = 0; j < dest.items.size(); ++j) {

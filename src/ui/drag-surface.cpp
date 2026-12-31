@@ -2,13 +2,14 @@
 
 namespace plusmenu::ui {
 
-// 仅移动目标组的预览副本，松手之前不改变分组或命中区域。
+// 原生拖动使用快照，指针拖动平移可见磁贴。两者均按原布局命中。
 void Session::previewMove(size_t group, size_t gap) {
-    if (drag.empty() || group >= state.groups.size() || reorder.matches(group, gap))
+    const bool pointer = bool(gesture.ghost);
+    if ((!pointer && drag.empty()) || group >= state.groups.size() || reorder.matches(group, gap))
         return;
     reorder.stopMotion();
-    const auto projection = plan.preview(state, drag, group, gap, columns);
-    reorder.show(group, gap, projection, dragOffsets, slots);
+    const auto projection = plan.preview(state, pointer ? gesture.key : drag, group, gap, columns);
+    reorder.show(group, gap, projection, pointer ? offsets : dragOffsets, slots);
 }
 
 // 松手时直接把预览放到最终位置。跨组时源组可能少一行，不能沿用拖动时的占位坐标。

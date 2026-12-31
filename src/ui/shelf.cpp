@@ -29,6 +29,7 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
     Canvas surface;
     TextBlock count, message, hint;
     Border create;
+    Grid newHint{nullptr};
     Changes margin;
     bool open = false, loading = true, error = false, added = false, inside = false;
     ULONGLONG closeAt{};
@@ -105,7 +106,16 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
         label.Text(tr(L"＋  拖到此处新建分组", L"+  Drop here to create a group"));
         label.HorizontalAlignment(HorizontalAlignment::Center);
         label.VerticalAlignment(VerticalAlignment::Center);
-        create.Child(label);
+        Grid strip;
+        newHint = s.insertionHint();
+        newHint.Visibility(Visibility::Collapsed);
+        newHint.Children()
+            .GetAt(newHint.Children().Size() - 1)
+            .as<Border>()
+            .VerticalAlignment(VerticalAlignment::Bottom);
+        strip.Children().Append(newHint);
+        strip.Children().Append(label);
+        create.Child(strip);
         create.ContextRequested(
             s.handler([](Session& owner, auto, ContextRequestedEventArgs e) { owner.showOptions(e); }));
         auto top = [&](FE e, int y, int height) {
@@ -392,6 +402,7 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
                 AutomationProperties::SetName(tile, app.name);
                 ToolTipService::SetToolTip(tile, box_value(hstring(app.name)));
                 auto icon = cell.image;
+                icon.Name(L"Logo");
                 icon.Width(32);
                 icon.Height(32);
                 icon.VerticalAlignment(VerticalAlignment::Top);
@@ -580,7 +591,10 @@ static bool within(const FE& view, const FE& root, Point p) {
 }
 void Session::wirePointer(const FE& source, Key key, LocalApp app, Image icon) {
     source.PointerEntered([](const Inspectable& sender, auto) { sender.as<FE>().Opacity(.8); });
-    source.PointerExited([](const Inspectable& sender, auto) { sender.as<FE>().Opacity(1.); });
+    source.PointerExited(handler([](Session& s, const Inspectable& sender, auto) {
+        if (s.gesture.owner != sender || s.gesture.key.empty() || !s.gesture.ghost)
+            sender.as<FE>().Opacity(1.);
+    }));
     source.PointerPressed(handler([key, app, icon](Session& s, const Inspectable& sender,
                                                    PointerRoutedEventArgs e) {
         auto press = e.GetCurrentPoint(s.main);
@@ -625,32 +639,38 @@ void Session::movePointer(Point p) {
             return;
         hideTileName();
         g.ghost = Image();
-        g.ghost.Source(g.source);
-        g.ghost.Width(32);
-        g.ghost.Height(32);
+        if (g.source)
+            g.ghost.Source(g.source);
+        g.ghost.Width(state.iconSize());
+        g.ghost.Height(state.iconSize());
         g.ghost.IsHitTestVisible(false);
-        g.outline = Border();
-        g.outline.BorderThickness({1, 1, 1, 1});
-        g.outline.CornerRadius({8, 8, 8, 8});
-        g.outline.BorderBrush(SolidColorBrush(Windows::UI::ViewManagement::UISettings().GetColorValue(
-            Windows::UI::ViewManagement::UIColorType::Accent)));
-        g.outline.IsHitTestVisible(false);
-        for (auto node : {FE(g.outline), FE(g.ghost)}) {
-            span(node);
-            node.HorizontalAlignment(HorizontalAlignment::Left);
-            node.VerticalAlignment(VerticalAlignment::Top);
-            main.Children().Append(node);
+        span(g.ghost);
+        g.ghost.HorizontalAlignment(HorizontalAlignment::Left);
+        g.ghost.VerticalAlignment(VerticalAlignment::Top);
+        main.Children().Append(g.ghost);
+        if (!g.key.empty())
+            g.owner.Opacity(0.);
+    }
+    // 按下时可能仍在后台读取图标，拖动期间继续复用原控件加载的图像。
+    if (!g.source) {
+        if (auto image = find(g.owner, L"Logo").try_as<Image>()) {
+            g.source = image.Source();
+            if (g.source)
+                g.ghost.Source(g.source);
         }
     }
-    g.ghost.Margin({p.X - 16, p.Y - 16, 0, 0});
+    const auto radius = g.ghost.Width() / 2;
+    g.ghost.Margin({p.X - radius, p.Y - radius, 0, 0});
     auto view = scrollParent(panel);
     auto at = origin(overlay, main);
     auto inNew = shelf && shelf->open && within(shelf->create, main, p);
     int x = int(p.X - at.X), y = int(p.Y - at.Y);
-    g.outline.Visibility(Visibility::Collapsed);
-    indicator.Visibility(Visibility::Collapsed);
+    indicate(-1, 0);
+    if (shelf)
+        shelf->newHint.Visibility(inNew ? Visibility::Visible : Visibility::Collapsed);
     if (!inNew && (!within(view, main, p) || x < 0 || x > menuWidth() + 16)) {
         g.hover = -1;
+        reorder.stopMotion();
         return;
     }
     int edge = 0;
@@ -667,8 +687,11 @@ void Session::movePointer(Point p) {
     }
     auto hit =
         inNew ? DropTarget{DropKind::NewGroup, state.groupCount()} : plan.hitTest(state, columns, x, y);
-    if (hit.kind == DropKind::Ignore)
+    if (hit.kind == DropKind::Ignore) {
+        reorder.stopMotion();
+        g.hover = -1;
         return;
+    }
     bool insert = hit.kind == DropKind::Insert;
     int group = insert ? int(hit.group) : -1;
     int hover = edge ? edge : group;
@@ -683,29 +706,20 @@ void Session::movePointer(Point p) {
         state.groups[group].collapsed = false;
         layout();
     }
-    double top = at.Y + (hit.group < plan.starts.size() ? plan.starts[hit.group] : plan.bottom);
-    double height = insert ? state.groupHeight(state.groups[group], columns) : 20;
-    if (inNew)
-        top = origin(shelf->create, main).Y;
-    if (view && !inNew) {
-        auto begin = origin(view, main).Y;
-        double end = std::min(top + height, begin + view.ActualHeight());
-        top = std::max(top, double(begin));
-        height = std::max(1., end - top);
-    }
-    g.outline.Margin({at.X, top, 0, 0});
-    g.outline.Height(height);
-    g.outline.Width(menuWidth());
-    g.outline.Visibility(Visibility::Visible);
     if (insert && !state.groups[group].collapsed) {
-        auto gap = hit.gap;
-        bool trailing = gap && gap % columns == 0 && gap == state.groups[group].items.size();
-        auto slot = state.tileSlot(plan.starts[group], int(gap) - int(trailing), columns);
-        indicator.Width(3);
-        indicator.Height(slot.height);
-        Canvas::SetLeft(indicator, slot.left + (trailing ? state.tile() : 0));
-        Canvas::SetTop(indicator, slot.top);
-        indicator.Visibility(Visibility::Visible);
+        previewMove(hit.group, hit.gap);
+        return;
+    }
+    reorder.stopMotion();
+    if (inNew)
+        return;
+    if (insert) {
+        indicate(plan.starts[group], Layout::headingHeight);
+    } else if (y >= plan.bottom) {
+        indicate(plan.bottom, 28);
+    } else {
+        auto [start, end] = state.creationBand(hit.group, plan.starts.at(hit.group));
+        indicate(start, std::min(28, end - start));
     }
 }
 void Session::finishPointer(bool commit) {
@@ -720,8 +734,10 @@ void Session::finishPointer(bool commit) {
         return;
     }
     removeChild(main, g.ghost);
-    removeChild(main, g.outline);
-    indicator.Visibility(Visibility::Collapsed);
+    reorder.stopMotion();
+    indicate(-1, 0);
+    if (shelf)
+        shelf->newHint.Visibility(Visibility::Collapsed);
     auto at = origin(overlay, main);
     int x = int(g.last.X - at.X), y = int(g.last.Y - at.Y);
     DropTarget dest;
