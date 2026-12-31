@@ -1,4 +1,6 @@
 #include "session.h"
+#include <winrt/Windows.UI.Xaml.Data.h>
+#include <winrt/Windows.UI.Xaml.Interop.h>
 #include "../platform/catalog.h"
 #include "../platform/start-menu.h"
 #include "../core/app-menu.h"
@@ -8,24 +10,43 @@ std::vector<Key> Session::folderApps() {
     std::vector<Key> children;
     if (folderModels.empty())
         return children;
+    auto collect = [&](ItemsControl members) {
+        if (!members)
+            return;
+        for (unsigned j = 0; j < members.Items().Size(); ++j)
+            try {
+                Key id;
+                if (auto child = members.ContainerFromIndex(j).try_as<FE>())
+                    id = appId(Key(AutomationProperties::GetAutomationId(child)));
+                if (id.empty()) {
+                    auto model = members.Items().GetAt(j);
+                    if (auto props = model.try_as<Windows::UI::Xaml::Data::ICustomPropertyProvider>())
+                        for (auto field : {L"AppUserModelId", L"AppId", L"TileId"})
+                            if (auto prop = props.GetCustomProperty(field)) {
+                                Key raw(unbox_value_or<hstring>(prop.GetValue(model), L""));
+                                id = raw.starts_with(L"tile-") ? appId(raw) : raw;
+                                if (!id.empty())
+                                    break;
+                            }
+                }
+                if (!id.empty())
+                    children.push_back(id);
+            } catch (...) {
+            }
+    };
+    for (auto& f : folderGrids)
+        if (f.grid.IsLoaded())
+            collect(f.grid);
     for (size_t i = 0; i < ids.size(); ++i) {
         if (!Layout::isFolder(ids[i]))
             continue;
-        auto members = find(containers.at(i), L"LogosItemsControl").try_as<ItemsControl>();
-        if (!members)
-            continue;
-        for (unsigned j = 0; j < members.Items().Size(); ++j) {
-            auto child = members.ContainerFromIndex(j).try_as<FE>();
-            if (!child)
-                continue;
-            auto id = appId(Key(AutomationProperties::GetAutomationId(child)));
-            if (!id.empty())
-                children.push_back(id);
-        }
+        auto logos = find(containers.at(i), L"LogosItemsControl");
+        if (logos)
+            collect(logos.try_as<ItemsControl>());
     }
     return children;
 }
-void Session::drawShortcuts() {
+void Session::drawShortcuts(bool reuse) {
     if (!localHost) {
         unsigned index{};
         if (!panel.Children().IndexOf(overlay, index))
@@ -37,7 +58,8 @@ void Session::drawShortcuts() {
     for (auto& [k, a] : state.localApps) {
         auto& c = shortcutsByKey[k];
         auto tile = c.root;
-        if (!tile.Parent()) {
+        bool existing = bool(tile.Parent());
+        if (!existing) {
             c.target = a.target();
             tile.RenderTransform(c.shift);
             tile.Children().Append(c.icon);
@@ -66,6 +88,8 @@ void Session::drawShortcuts() {
         c.caption.Text(a.name);
         Canvas::SetLeft(tile, at->second.X);
         Canvas::SetTop(tile, at->second.Y);
+        if (reuse && existing)
+            continue;
         tile.Width(state.tile());
         tile.Height(state.tile());
         tile.Background(tileBrush);
@@ -117,6 +141,18 @@ void Session::updateAliases() {
 }
 void Session::placeMenu(MenuFlyout menu, Point p) {
     float width = float(main.ActualWidth()), height = float(main.ActualHeight());
+    Style style(Windows::UI::Xaml::Interop::TypeName{L"Windows.UI.Xaml.Controls.MenuFlyoutPresenter",
+                                                     Windows::UI::Xaml::Interop::TypeKind::Metadata});
+    auto limit = [&](DependencyProperty property, double value) {
+        Setter setter;
+        setter.Property(property);
+        setter.Value(box_value(value));
+        style.Setters().Append(setter);
+    };
+    limit(FE::MinWidthProperty(), std::min(120.f, width));
+    limit(FE::MaxWidthProperty(), std::min(292.f, width));
+    limit(FE::MaxHeightProperty(), height);
+    menu.MenuFlyoutPresenterStyle(style);
     float extent = std::min(height, 24.f + 44.f * menu.Items().Size());
     float gap = std::min(width / 2, 154.f);
     p.X = std::clamp(p.X, gap, width - gap);
@@ -136,7 +172,8 @@ static fire_and_forget openApplication(Key id) {
             throw hresult_error(E_FAIL);
         PIDLIST_ABSOLUTE raw{};
         check_hresult(SHGetIDListFromObject(item.get(), &raw));
-        std::unique_ptr<std::remove_pointer_t<PIDLIST_ABSOLUTE>, decltype(&CoTaskMemFree)> keep(raw, CoTaskMemFree);
+        std::unique_ptr<std::remove_pointer_t<PIDLIST_ABSOLUTE>, decltype(&CoTaskMemFree)> keep(
+            raw, CoTaskMemFree);
         SHELLEXECUTEINFOW operation{sizeof(operation)};
         operation.fMask = SEE_MASK_INVOKEIDLIST | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
         operation.lpIDList = raw;
@@ -188,7 +225,6 @@ void Session::shortcutCommands(Key key, Point point) try {
                 s.refreshShelf();
             }
         });
-    remove.IsEnabled(!state.locked);
     auto item = catalog::resolve(app.id);
     com_ptr<IContextMenu> verbs;
     if (item && SUCCEEDED(item->BindToHandler(nullptr, BHID_SFUIObject, IID_PPV_ARGS(verbs.put())))) {
@@ -228,6 +264,7 @@ void Session::shortcutCommands(Key key, Point point) try {
         }
     }
     decorateMenu(fly.Items(), key, target, false);
+    remove.IsEnabled(!state.locked);
     placeMenu(fly, point);
 } catch (...) {
 }

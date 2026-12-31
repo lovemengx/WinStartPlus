@@ -33,6 +33,8 @@ inline constexpr wchar_t brand[] = L"WinStartPlus v" WSP_WIDE(WSP_VERSION_TEXT);
 inline constexpr UINT notifyUpdate = WM_APP + 29;
 inline constexpr ULONG_PTR pickerLight = 0x57535010, pickerDark = 0x57535011;
 inline constexpr UINT notifyShortcut = WM_APP + 30;
+inline constexpr UINT observeCatalog = WM_APP + 34, notifyAppCatalogChange = WM_APP + 35;
+inline constexpr wchar_t appsRevision[] = L"WinStartPlus.AppsRevision";
 inline constexpr UINT notifyCatalog = WM_APP + 33;
 inline constexpr UINT notifyAdminTile = WM_APP + 32;
 inline constexpr wchar_t updateProp[] = L"WinStartPlus.Update";

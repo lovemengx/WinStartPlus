@@ -2,6 +2,7 @@
 #include "../core/pin-sync.h"
 #include "../core/window-dots.h"
 #include "folder-previews.h"
+#include "../storage/layout-writer.h"
 #include "../platform/window-targets.h"
 #include "reorder-motion.h"
 #include <winrt/Windows.UI.Xaml.Shapes.h>
@@ -19,6 +20,11 @@ class Session : public std::enable_shared_from_this<Session> {
     DispatcherTimer timer;
     event_token tick{};
     Layout state;
+    std::unique_ptr<LayoutWriter> writer;
+    ULONGLONG catalogRevision{};
+    void checkLocalApps();
+    static fire_and_forget validateLocal(std::weak_ptr<Session> owner, std::map<Key, LocalApp> apps,
+                                         ULONGLONG revision);
     std::filesystem::path path;
     std::vector<std::function<void()>> clean;
     int phase = 0;
@@ -56,7 +62,7 @@ class Session : public std::enable_shared_from_this<Session> {
     void dismissShelf(bool discard);
     void refreshShelf();
     void shelfTick(bool visible);
-    void drawShortcuts();
+    void drawShortcuts(bool reuse);
     void wirePointer(const FE& source, Key key, LocalApp app, Image icon);
     void movePointer(Point p);
     void finishPointer(bool commit);
@@ -274,7 +280,7 @@ class Session : public std::enable_shared_from_this<Session> {
     void styleTile(const FE& item);
 
     // 将网格坐标应用到原生控件（render.cpp）
-    void layout();
+    void layout(bool localPlacement = false);
     void position();
 };
 } // namespace plusmenu::ui

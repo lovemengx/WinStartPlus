@@ -14,7 +14,13 @@ void Session::report(HRESULT hr) {
 
 void Session::saveState() {
     dirty = true;
-    if (!preview)
+    if (preview)
+        return;
+    if (!writer && !state.localApps.empty())
+        writer = std::make_unique<LayoutWriter>();
+    if (writer)
+        writer->submit(state, path);
+    else
         save(state, path);
 }
 
@@ -151,6 +157,7 @@ void Session::teardown() noexcept {
     overlay = nullptr;
 
     ids.clear();
+    writer.reset();
 }
 
 void Session::end() noexcept {

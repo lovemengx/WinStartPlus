@@ -379,6 +379,7 @@ int moveWindowOnce(const wchar_t* args) {
     return 1;
 }
 
+static std::vector<ULONG> catalogSubscriptions;
 LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if (msg == taskbarCreated && taskbarCreated) {
         addIcon();
@@ -417,6 +418,28 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             return FALSE;
         }
     }
+    case observeCatalog: {
+        if (!host || w != host || GetPropW(h, appsRevision))
+            return 0;
+        for (auto folder : {&FOLDERID_Programs, &FOLDERID_CommonPrograms, &FOLDERID_AppsFolder}) {
+            PIDLIST_ABSOLUTE root{};
+            if (SUCCEEDED(SHGetKnownFolderIDList(*folder, KF_FLAG_DEFAULT, nullptr, &root))) {
+                SHChangeNotifyEntry entry{root, TRUE};
+                auto cookie = SHChangeNotifyRegister(
+                    h, SHCNRF_ShellLevel | SHCNRF_InterruptLevel | SHCNRF_NewDelivery,
+                    SHCNE_DELETE | SHCNE_RMDIR | SHCNE_RENAMEITEM | SHCNE_CREATE | SHCNE_UPDATEDIR,
+                    notifyAppCatalogChange, 1, &entry);
+                CoTaskMemFree(root);
+                if (cookie)
+                    catalogSubscriptions.push_back(cookie);
+            }
+        }
+        SetPropW(h, appsRevision, HANDLE(GetTickCount64()));
+        return 0;
+    }
+    case notifyAppCatalogChange:
+        SetPropW(h, appsRevision, HANDLE(GetTickCount64()));
+        return 0;
     case notifyCatalog:
         if (host && w == host && HWND(l) == GetForegroundWindow()) {
             DWORD owner{};
@@ -503,6 +526,9 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         }
         return 0;
     case WM_DESTROY:
+        for (auto cookie : catalogSubscriptions)
+            SHChangeNotifyDeregister(cookie);
+        RemovePropW(h, appsRevision);
         picker.close();
         plusmenu::update::cancelCheck();
         if (attached)

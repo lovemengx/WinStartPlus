@@ -116,6 +116,15 @@ void Session::update() {
     if (!synchronizePins())
         return;
     checkFolder();
+    checkLocalApps();
+    if (writer && writer->failed.exchange(false)) {
+        Flyout alert;
+        TextBlock text;
+        text.Text(tr(L"无法保存布局，请检查可用空间及文件权限",
+                     L"Could not save layout. Check storage and permissions."));
+        alert.Content(text);
+        alert.ShowAt(footer);
+    }
     if (catalogChanged) {
         catalogChanged = false;
         refreshShelf();
@@ -126,7 +135,7 @@ void Session::update() {
         position();
     if (showing && drag.empty() && dragGroup < 0 && !state.previewTile && !state.previewScale)
         refreshRunning();
-    if (!shortcutsByKey.empty())
+    if (shortcutsByKey.size() > state.localApps.size())
         updateAliases();
     if (pendingEdit >= 0 && showing && !dirty)
         editor(size_t(std::exchange(pendingEdit, -1)));
@@ -166,6 +175,16 @@ bool Session::synchronizePins() {
     if (keys != ids) {
         ids = keys;
         bool changed = state.reconcile(ids);
+        if (!folderModels.empty() && !state.localApps.empty()) {
+            for (auto& id : folderApps()) {
+                auto it = std::find_if(state.localApps.begin(), state.localApps.end(),
+                                       [&](auto& pair) { return sameApp(pair.second.id, id); });
+                if (it != state.localApps.end()) {
+                    Key key = it->first;
+                    changed |= state.eraseLocal(key);
+                }
+            }
+        }
         catalogChanged = true;
         if (firstRun && !ids.empty()) {
             firstRun = false;
