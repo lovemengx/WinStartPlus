@@ -4,11 +4,31 @@
 #include "../../src/core/drag-scroll.h"
 #include "../../src/storage/layout-writer.h"
 #include "../../src/core/app-menu.h"
+#include "../../src/core/app-category.h"
 #include <cassert>
 #include <random>
 #include <cstdio>
 using namespace plusmenu;
 int main() {
+    using category::builtIn;
+    constexpr auto win = L"D:\\Windows";
+    assert(builtIn(L"Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", win));
+    assert(!builtIn(L"Microsoft.WindowsCalculator_fake!App", win));
+    assert(!builtIn(L"Microsoft.WindowsCalculator_8wekyb3d8bbwe!", win));
+    assert(!builtIn(L"Microsoft.PowerShell_8wekyb3d8bbwe!App", win));
+    assert(builtIn(L"Microsoft.WSL", win));
+    assert(!builtIn(L"unknown", win, L"D:\\Windows\\system32\\wsl.exe", L"-d Ubuntu"));
+    assert(builtIn(L"tool", win, L"D:\\WINDOWS\\System32\\cmd.exe"));
+    assert(!builtIn(L"tool", win, L"D:\\WINDOWS\\System32\\cmd.exe", L"/k dev.cmd"));
+    assert(!builtIn(L"tool", win, L"E:\\Windows\\System32\\taskmgr.exe"));
+    assert(!builtIn(L"tool", win, L"D:\\Windows\\System32\\appverif.exe"));
+    assert(!builtIn(L"tool", win, L"D:\\Windows\\explorer.exe", L"D:\\SDK"));
+    assert(builtIn(L"tool", win, L"D:\\Windows\\System32\\mmc.exe", LR"("%windir%\System32\virtmgmt.msc")"));
+    assert(!builtIn(L"tool", win, L"D:\\Windows\\System32\\mmc.exe", L"D:\\Test\\virtmgmt.msc"));
+    assert(builtIn(L"tool", win, L"D:\\Windows\\SysWOW64\\odbcad32.exe"));
+    assert(!builtIn(L"tool", win, L"D:\\Windows\\system32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                    L"-File script.ps1"));
+
     // 相同停留时间的滚动距离不受鼠标事件频率影响，换向和离开后重新计时。
     for (int interval : {1, 7, 30, 2000}) {
         DragScroll scroll;

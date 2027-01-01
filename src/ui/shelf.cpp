@@ -1,6 +1,6 @@
 #include "session.h"
 #include "../storage/settings.h"
-#include "../platform/catalog.h"
+#include "../platform/app-classifier.h"
 #include <winrt/Windows.UI.Xaml.Media.Animation.h>
 namespace plusmenu::ui {
 namespace {
@@ -43,6 +43,61 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
     std::map<Key, Cell, Ordinal> cells;
     std::set<Key, Ordinal> ignored;
     std::vector<LocalApp> all, visible;
+    enum Filter {
+        All,
+        System,
+        User
+    };
+    static constexpr int FilterCount = 3;
+    Filter selected = All;
+    StackPanel tabs;
+    Button buttons[FilterCount];
+    double offsets[FilterCount]{};
+    bool resetScroll = false;
+    std::set<Key, Ordinal> systemApps;
+    std::map<Key, ImageSource, Ordinal> iconCache;
+
+    void choose(Filter next) {
+        if (selected == next || !open || closing || s.gesture.owner)
+            return;
+        offsets[selected] = view.VerticalOffset();
+        selected = next;
+        resetScroll = true;
+        s.refreshShelf();
+    }
+    void resetOffsets() {
+        for (auto& offset : offsets)
+            offset = 0;
+        resetScroll = true;
+    }
+    void updateTabs(const int (&counts)[FilterCount]) {
+        using namespace Windows::UI::ViewManagement;
+        const wchar_t* labels[] = {tr(L"全部", L"All"), tr(L"系统内置", L"Built-in"),
+                                   tr(L"用户安装", L"Installed")};
+        const bool stackedTabs = w < 540;
+        const double width = stackedTabs ? (w - 58) / FilterCount : 100.;
+        tabs.Margin({0, stackedTabs ? 69. : 36., 0, 0});
+        search.Margin({stackedTabs ? 0. : width * FilterCount + 12, 36, 0, 0});
+        UISettings colors;
+        auto accent =
+            AccessibilitySettings().HighContrast()
+                ? colors.UIElementColor(UIElementType::Highlight)
+                : colors.GetColorValue(s.main.ActualTheme() == ElementTheme::Dark ? UIColorType::AccentLight1
+                                                                                  : UIColorType::AccentDark1);
+        for (int i = 0; i < FilterCount; ++i) {
+            auto& button = buttons[i];
+            auto text = Key(labels[i]) + L"  " + std::to_wstring(counts[i]);
+            if (unbox_value_or<hstring>(button.Content(), L"") != text) {
+                button.Content(box_value(hstring(text)));
+                AutomationProperties::SetName(button, text);
+            }
+            button.Width(width);
+            button.FontWeight(i == selected ? Windows::UI::Text::FontWeights::SemiBold()
+                                            : Windows::UI::Text::FontWeights::Normal());
+            button.BorderBrush(i == selected ? SolidColorBrush(accent) : clearBrush());
+            AutomationProperties::SetItemStatus(button, i == selected ? tr(L"已选择", L"Selected") : L"");
+        }
+    }
     ~Shelf() {
         if (cancelled)
             *cancelled = true;
@@ -171,7 +226,29 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
         search.PlaceholderText(tr(L"筛选应用…", L"Filter apps…"));
         search.FontSize(12);
         top(named(search, L"Filter"), 36, 32);
-        search.TextChanged(s.handler([](Session& owner, auto, auto) { owner.refreshShelf(); }));
+        search.TextChanged(s.handler([](Session& owner, auto, auto) {
+            if (auto page = owner.shelf)
+                page->resetOffsets();
+            owner.refreshShelf();
+        }));
+        tabs.Orientation(Orientation::Horizontal);
+        tabs.HorizontalAlignment(HorizontalAlignment::Left);
+        const wchar_t* tabIds[] = {L"AllApps", L"SystemApps", L"UserApps"};
+        for (int i = 0; i < FilterCount; ++i) {
+            auto& tab = buttons[i];
+            named(tab, tabIds[i]);
+            tab.Height(30);
+            tab.FontSize(12);
+            tab.Padding({2, 0, 2, 0});
+            tab.BorderThickness({0, 0, 0, 2});
+            tab.Background(clearBrush());
+            tab.Click(s.handler([filter = Filter(i)](Session& owner, auto, auto) {
+                if (auto page = owner.shelf)
+                    page->choose(filter);
+            }));
+            tabs.Children().Append(tab);
+        }
+        top(tabs, 36, 32);
         view.HorizontalScrollMode(ScrollMode::Disabled);
         view.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
         if (Windows::UI::ViewManagement::UISettings().AnimationsEnabled()) {
@@ -210,6 +287,7 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
         apartment_context ui;
         bool complete = false;
         std::vector<LocalApp> entries;
+        std::set<Key, Ordinal> system;
         try {
             co_await resume_background();
             DWORD_PTR pipe{};
@@ -229,6 +307,9 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
                 return true;
             };
             std::set<Key, Ordinal> seen;
+            wchar_t dir[MAX_PATH]{};
+            GetWindowsDirectoryW(dir, MAX_PATH);
+            const Key windows(dir);
             DWORD n[2]{};
             while (!stop->load() && read(n, sizeof n)) {
                 if (!n[0] && !n[1]) {
@@ -240,8 +321,11 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
                 LocalApp item{Key(n[0], 0), Key(n[1], 0)};
                 if (!read(item.id.data(), n[0] * 2) || !read(item.name.data(), n[1] * 2))
                     break;
-                if (seen.insert(item.id).second)
+                if (seen.insert(item.id).second) {
+                    if (catalog::builtIn(item.id, windows))
+                        system.insert(item.id);
                     entries.push_back(std::move(item));
+                }
             }
             std::stable_sort(entries.begin(), entries.end(), [](auto& a, auto& b) {
                 return CompareStringEx(LOCALE_NAME_USER_DEFAULT, SORT_DIGITSASNUMBERS | NORM_IGNORECASE,
@@ -256,6 +340,7 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
             if (!d || *stop)
                 co_return;
             d->all = std::move(entries);
+            d->systemApps = std::move(system);
             d->loading = false;
             d->error = !complete;
             d->s.refreshShelf();
@@ -270,6 +355,9 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
         loading = true;
         error = added = false;
         ignored.clear();
+        systemApps.clear();
+        iconCache.clear();
+        resetOffsets();
         all.clear();
         cells.clear();
         surface.Children().Clear();
@@ -292,16 +380,32 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
             excluded.insert(item.id);
         Key query(search.Text());
         visible.clear();
+        int counts[FilterCount]{};
         int total = 0;
-        for (auto& a : all)
-            if (!excluded.contains(a.id)) {
-                ++total;
-                if (matchesText(a.name, query))
+        for (auto& a : all) {
+            if (excluded.contains(a.id))
+                continue;
+            ++total;
+            if (!matchesText(a.name, query))
+                continue;
+            ++counts[All];
+            const auto filter = systemApps.contains(a.id) ? System : User;
+            ++counts[filter];
+            if (selected == All || selected == filter)
+                visible.push_back(a);
+        }
+        if (!loading && !error && total && query.empty() && selected != All && !counts[selected]) {
+            selected = All;
+            resetScroll = true;
+            visible.reserve(total);
+            for (auto& a : all)
+                if (!excluded.contains(a.id))
                     visible.push_back(a);
-            }
+        }
         count.Text(std::to_wstring(total));
         if (scale != s.dpi) {
             scale = s.dpi;
+            iconCache.clear();
             cells.clear();
             surface.Children().Clear();
         }
@@ -317,10 +421,14 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
             s.dismissShelf(true);
             return;
         }
-        bool shortShelf = cap < 190;
+        updateTabs(counts);
+        const double inset = w < 540 ? 102. : 74.;
+        const double minimum = inset + 96;
+        bool shortShelf = cap < minimum + 20;
         hint.Visibility(shortShelf ? Visibility::Collapsed : Visibility::Visible);
-        view.Margin({0, 74, 0, shortShelf ? 0. : 20.});
-        double height = std::min(std::max(cap, 170.), 110. + 80. * std::max(rowCount, 1));
+        view.Margin({0, inset, 0, shortShelf ? 0. : 20.});
+        message.Margin(view.Margin());
+        double height = std::min(std::max(cap, minimum), inset + 36. + 80. * std::max(rowCount, 1));
         frame.Margin({15, 0, 15, bottom + 4});
         frame.Height(height);
         create.Margin({20, 0, 20, bottom + height + 4});
@@ -336,6 +444,14 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
                                               : Windows::UI::Color{255, 243, 243, 243}));
         surface.Width(w - 74);
         surface.Height(80. * rowCount);
+        if (resetScroll) {
+            resetScroll = false;
+            view.UpdateLayout();
+            view.ChangeView(nullptr,
+                            box_value(std::min(offsets[selected], view.ScrollableHeight()))
+                                .as<Windows::Foundation::IReference<double>>(),
+                            nullptr, true);
+        }
         message.Text(loading            ? tr(L"正在扫描未固定应用…", L"Scanning…")
                      : error            ? tr(L"扫描失败，请重试", L"Scan failed. Retry.")
                      : total            ? tr(L"未找到匹配的应用", L"No matches")
@@ -428,8 +544,11 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
                             page->commands(app, icon.Source(), pos);
                     }));
                 surface.Children().Append(tile);
-                Session::sharpen(s.weak_from_this(), make_weak(icon), app.target(), 0,
-                                 int(std::ceil(32 * s.dpi)));
+                if (auto cached = iconCache.find(app.id); cached != iconCache.end())
+                    icon.Source(cached->second);
+                else
+                    Session::sharpen(s.weak_from_this(), make_weak(icon), app.target(), 0,
+                                     int(std::ceil(32 * s.dpi)));
             }
             cell.root.Width(pitch);
             Canvas::SetLeft(cell.root, (i % cols) * pitch);
@@ -438,6 +557,8 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
         std::erase_if(cells, [&](auto& entry) {
             if (keep.contains(entry.first) || entry.second.root == s.gesture.owner)
                 return false;
+            if (iconCache.size() < 256 && entry.second.image.Source())
+                iconCache.try_emplace(entry.first, entry.second.image.Source());
             removeChild(surface, entry.second.root);
             return true;
         });
