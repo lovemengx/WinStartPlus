@@ -26,7 +26,7 @@ function Invoke-Compiler {
     if ($LASTEXITCODE) {throw "C++ build failed"}
 }
 if ($Drawer) {
-    Invoke-Compiler tests\core\dual-layout.cpp /Fe:build\dual-layout.exe windowsapp.lib ole32.lib
+    Invoke-Compiler tests\core\dual-layout.cpp /Fe:build\dual-layout.exe windowsapp.lib ole32.lib shell32.lib
     & .\build\dual-layout.exe
     if ($LASTEXITCODE) { throw 'Dual layout tests failed' }
     exit 0
@@ -73,5 +73,5 @@ if ($Resources) {
     if ($LASTEXITCODE) { throw 'Resource stability tests failed' }
     exit 0
 }
-Invoke-Compiler src\main.cpp src\update\controller.cpp src\update\dialog.cpp dwmapi.lib @updateSources @adminSources @updateLibs build\winstartplus.res /Fe:dist\WinStartPlus.exe ole32.lib shell32.lib advapi32.lib gdi32.lib /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /OPT:REF /OPT:ICF
+Invoke-Compiler src\main.cpp src\platform\app-classifier.cpp wevtapi.lib sfc.lib propsys.lib wintrust.lib crypt32.lib src\update\controller.cpp src\update\dialog.cpp dwmapi.lib @updateSources @adminSources @updateLibs build\winstartplus.res /Fe:dist\WinStartPlus.exe ole32.lib shell32.lib advapi32.lib gdi32.lib /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /OPT:REF /OPT:ICF
 Get-Item dist\WinStartPlus.exe | Select-Object FullName,Length

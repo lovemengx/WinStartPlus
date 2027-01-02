@@ -1,6 +1,6 @@
 #include "session.h"
 #include "../storage/settings.h"
-#include "../platform/app-classifier.h"
+#include "../platform/catalog.h"
 #include <winrt/Windows.UI.Xaml.Media.Animation.h>
 namespace plusmenu::ui {
 namespace {
@@ -307,10 +307,7 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
                 return true;
             };
             std::set<Key, Ordinal> seen;
-            wchar_t dir[MAX_PATH]{};
-            GetWindowsDirectoryW(dir, MAX_PATH);
-            const Key windows(dir);
-            DWORD n[2]{};
+            DWORD n[3]{};
             while (!stop->load() && read(n, sizeof n)) {
                 if (!n[0] && !n[1]) {
                     complete = true;
@@ -322,7 +319,7 @@ struct Session::Shelf : std::enable_shared_from_this<Shelf> {
                 if (!read(item.id.data(), n[0] * 2) || !read(item.name.data(), n[1] * 2))
                     break;
                 if (seen.insert(item.id).second) {
-                    if (catalog::builtIn(item.id, windows))
+                    if (n[2])
                         system.insert(item.id);
                     entries.push_back(std::move(item));
                 }

@@ -5,29 +5,56 @@
 #include "../../src/storage/layout-writer.h"
 #include "../../src/core/app-menu.h"
 #include "../../src/core/app-category.h"
+#include "../../src/platform/web-shortcut.h"
 #include <cassert>
 #include <random>
 #include <cstdio>
 using namespace plusmenu;
 int main() {
-    using category::builtIn;
-    constexpr auto win = L"D:\\Windows";
-    assert(builtIn(L"Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", win));
-    assert(!builtIn(L"Microsoft.WindowsCalculator_fake!App", win));
-    assert(!builtIn(L"Microsoft.WindowsCalculator_8wekyb3d8bbwe!", win));
-    assert(!builtIn(L"Microsoft.PowerShell_8wekyb3d8bbwe!App", win));
-    assert(builtIn(L"Microsoft.WSL", win));
-    assert(!builtIn(L"unknown", win, L"D:\\Windows\\system32\\wsl.exe", L"-d Ubuntu"));
-    assert(builtIn(L"tool", win, L"D:\\WINDOWS\\System32\\cmd.exe"));
-    assert(!builtIn(L"tool", win, L"D:\\WINDOWS\\System32\\cmd.exe", L"/k dev.cmd"));
-    assert(!builtIn(L"tool", win, L"E:\\Windows\\System32\\taskmgr.exe"));
-    assert(!builtIn(L"tool", win, L"D:\\Windows\\System32\\appverif.exe"));
-    assert(!builtIn(L"tool", win, L"D:\\Windows\\explorer.exe", L"D:\\SDK"));
-    assert(builtIn(L"tool", win, L"D:\\Windows\\System32\\mmc.exe", LR"("%windir%\System32\virtmgmt.msc")"));
-    assert(!builtIn(L"tool", win, L"D:\\Windows\\System32\\mmc.exe", L"D:\\Test\\virtmgmt.msc"));
-    assert(builtIn(L"tool", win, L"D:\\Windows\\SysWOW64\\odbcad32.exe"));
-    assert(!builtIn(L"tool", win, L"D:\\Windows\\system32\\WindowsPowerShell\\v1.0\\powershell.exe",
-                    L"-File script.ps1"));
+    using catalog::web::exclude;
+    assert(exclude(L"HTTP://site.test", L"", L""));
+    assert(exclude(L"app", L"https://site.test/help", L""));
+    assert(exclude(L"app", LR"(C:\Docs\Help.URL)", L""));
+    assert(exclude(LR"({Folder}\Help.Website)", L"", L""));
+    assert(exclude(L"app", LR"(C:\Browser\Chrome.exe)",
+                   LR"(--profile-directory="Profile 1" "https://site.test")"));
+    assert(exclude(L"app", L"firefox.exe", L"-new-tab https://site.test"));
+    assert(!exclude(L"Microsoft.Edge", L"msedge.exe", L""));
+    assert(!exclude(L"pwa", L"chrome.exe", L"--app=https://site.test"));
+    assert(!exclude(L"pwa", L"msedge.exe", L"--app-id=abcd https://site.test"));
+    assert(!exclude(L"Chrome._crx_abcd", L"chrome.exe", L"https://site.test"));
+    assert(!exclude(L"family_123!App", L"https://site.test", L""));
+    assert(!exclude(L"app", L"msedge_proxy.exe", L"https://site.test"));
+    assert(!exclude(L"app", L"editor.exe", L"https://site.test"));
+    assert(!exclude(L"app", L"chrome.exe", L"--unknown https://site.test"));
+    assert(!exclude(L"tools.url", L"", L""));
+    assert(!exclude(L"Website", L"Help.url.exe", L""));
+    using category::profileCandidate;
+    constexpr auto localRoot = LR"(C:\Users\Test\AppData\Local)";
+    constexpr auto roaming = LR"(C:\Users\Test\AppData\Roaming)";
+    assert(profileCandidate(LR"(C:\Users\Test\AppData\Local\Vendor\App.exe)", L"", localRoot, roaming));
+    assert(profileCandidate(LR"(C:\Users\Test\AppData\Roaming\Vendor\App.EXE)", L"", localRoot, roaming));
+    assert(
+        !profileCandidate(LR"(C:\Users\Test\AppData\Local\Vendor\App.exe)", L"--site", localRoot, roaming));
+    assert(!profileCandidate(LR"(C:\Users\Test\AppData\Local2\App.exe)", L"", localRoot, roaming));
+    assert(!profileCandidate(LR"(C:\Users\Test\AppData\Local\..\App.exe)", L"", localRoot, roaming));
+    assert(!profileCandidate(LR"(C:\Users\Test\AppData\Local\App.cmd)", L"", localRoot, roaming));
+    assert(!profileCandidate(LR"(C:\Users\Test\AppData\Local\App.exe)", L"", L"", L""));
+    using category::PackageEvidence;
+    assert((PackageEvidence{true, false, false, false, false}.builtIn()));
+    assert((PackageEvidence{false, true, false, false, false}.builtIn()));
+    assert((PackageEvidence{false, false, true, true, false}.builtIn()));
+    assert((PackageEvidence{false, false, true, false, true}.builtIn()));
+    assert((!PackageEvidence{false, false, true, false, false}.builtIn()));
+    assert((!PackageEvidence{false, false, false, true, true}.builtIn()));
+    assert(category::templateMatch(true, true, true, false));
+    assert(category::templateMatch(true, true, false, true));
+    assert(!category::templateMatch(true, false, true, true));
+    assert(!category::templateMatch(false, true, true, true));
+    assert(!category::templateMatch(true, true, false, false));
+    assert(category::under(L"D:\\Programs\\Tool.lnk", L"d:\\programs"));
+    assert(!category::under(L"D:\\Programs2\\Tool.lnk", L"D:\\Programs"));
+    assert(!category::under(L"D:\\Programs\\..\\Tool.lnk", L"D:\\Programs"));
 
     // 相同停留时间的滚动距离不受鼠标事件频率影响，换向和离开后重新计时。
     for (int interval : {1, 7, 30, 2000}) {

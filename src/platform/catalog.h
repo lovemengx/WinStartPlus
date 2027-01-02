@@ -1,5 +1,7 @@
 #pragma once
 #include "../identity.h"
+#include "web-shortcut.h"
+#include "app-classifier.h"
 #include "../core/layout.h"
 #include <shlobj.h>
 #include <propkey.h>
@@ -33,6 +35,7 @@ inline void enumerate(Pipe output) noexcept try {
         SHCreateItemFromParsingName(L"shell:AppsFolder", nullptr, IID_PPV_ARGS(folder.put())));
     winrt::com_ptr<IEnumShellItems> items;
     winrt::check_hresult(folder->BindToHandler(nullptr, BHID_EnumItems, IID_PPV_ARGS(items.put())));
+    AppClassifier classifier;
     auto send = [&](const void* data, DWORD bytes) {
         DWORD written{};
         return WriteFile(output.get(), data, bytes, &written, nullptr) && written == bytes;
@@ -41,7 +44,7 @@ inline void enumerate(Pipe output) noexcept try {
         winrt::com_ptr<IShellItem> next;
         auto hr = items->Next(1, next.put(), nullptr);
         if (hr == S_FALSE) {
-            DWORD end[2]{};
+            DWORD end[3]{};
             send(end, sizeof end);
             break;
         }
@@ -52,10 +55,11 @@ inline void enumerate(Pipe output) noexcept try {
             continue;
         Key id = identity(item.get());
         PWSTR raw{};
-        if (id.empty() || FAILED(item->GetDisplayName(SIGDN_NORMALDISPLAY, &raw)) || !raw)
+        if (id.empty() || webShortcut(item.get(), id) ||
+            FAILED(item->GetDisplayName(SIGDN_NORMALDISPLAY, &raw)) || !raw)
             continue;
         std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> name(raw, CoTaskMemFree);
-        DWORD lengths[] = {DWORD(id.size()), DWORD(wcslen(raw))};
+        DWORD lengths[] = {DWORD(id.size()), DWORD(wcslen(raw)), DWORD(classifier.builtIn(item.get(), id))};
         if (!lengths[1] || lengths[0] > 32767 || lengths[1] > 32767)
             continue;
         if (!send(lengths, sizeof lengths) || !send(id.data(), lengths[0] * 2) || !send(raw, lengths[1] * 2))
